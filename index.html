@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#090b12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Redline" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>REDLINE — Night Highway</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="Redline 3D Highway Canvas"></canvas>
+
+  <!-- Subtle speed vignette & crash flash -->
+  <div id="fx-vignette" aria-hidden="true"></div>
+  <div id="fx-flash" aria-hidden="true"></div>
+
+  <!-- Portrait orientation hint (non-blocking) -->
+  <div id="portrait-hint" aria-live="polite">Rotate device to landscape for full cockpit view</div>
+
+  <!-- Live Driving HUD -->
+  <div id="hud" class="hud hidden" aria-hidden="true">
+    <!-- Top Telemetry & Controls Bar -->
+    <header class="hud-top">
+      <div class="score-cluster">
+        <div class="score-row">
+          <div class="score-block">
+            <span class="label">SCORE</span>
+            <span id="hud-score" class="value tabular">0</span>
+          </div>
+          <div class="score-block best-block">
+            <span class="label">BEST</span>
+            <span id="hud-best" class="value small tabular">0</span>
+          </div>
+          <div id="hud-combo-wrap" class="combo-pill hidden">
+            <span id="hud-combo" class="combo-text tabular">x1</span>
+            <div class="combo-bar-track">
+              <div id="hud-combo-bar" class="combo-bar-fill"></div>
+            </div>
+          </div>
+        </div>
+        <div id="hud-nearmiss" class="nearmiss-toast" aria-live="polite"></div>
+      </div>
+
+      <div class="utility-cluster">
+        <button id="btn-tcs" class="hud-pill active" type="button" aria-pressed="true" title="Traction Control (T)">
+          <span class="pill-dot" id="tcs-dot"></span>
+          <span class="pill-label">TCS</span>
+          <span id="tcs-state" class="pill-state">ON</span>
+        </button>
+        <button id="btn-cam" class="hud-pill" type="button" title="Switch Camera (C)">
+          <span class="pill-label">CAM</span>
+          <span id="cam-state" class="pill-state">CHASE</span>
+        </button>
+        <button id="btn-gyro" class="hud-pill" type="button" aria-pressed="false" title="Toggle Gyroscope Steering">
+          <span class="pill-label">STEER</span>
+          <span id="gyro-state" class="pill-state">TOUCH</span>
+        </button>
+        <button id="btn-mute" class="hud-pill icon-pill" type="button" aria-pressed="false" aria-label="Toggle Sound" title="Toggle Audio (M)">
+          <span id="mute-state">SFX</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Bottom Controls & Speedometer -->
+    <footer class="hud-bottom">
+      <!-- Left Hand: Handbrake + Touch Steering Pad -->
+      <div class="controls-left">
+        <button id="btn-handbrake" class="ctrl-handbrake" type="button" aria-label="Handbrake">
+          <span class="hb-stripe"></span>
+          <span class="hb-title">H-BRAKE</span>
+          <span class="hb-sub">DRIFT</span>
+        </button>
+
+        <div id="steer-pad" class="steer-pad" role="group" aria-label="Touch Steering">
+          <div id="steer-left-zone" class="steer-zone steer-left">
+            <span class="steer-arrow">&#9664;</span>
+          </div>
+          <div class="steer-center-mark">
+            <div id="steer-indicator" class="steer-indicator"></div>
+          </div>
+          <div id="steer-right-zone" class="steer-zone steer-right">
+            <span class="steer-arrow">&#9654;</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Digital Speedometer, Gear & Redline Tach -->
+      <div class="cluster-center">
+        <div class="tach-frame">
+          <div class="tach-track">
+            <div id="hud-rpm-bar" class="tach-fill"></div>
+            <div class="tach-redzone"></div>
+          </div>
+          <div class="speed-row">
+            <div class="gear-box">
+              <span class="gear-label">G</span>
+              <span id="hud-gear" class="gear-val tabular">1</span>
+            </div>
+            <div class="speed-box">
+              <span id="hud-speed" class="speed-val tabular">0</span>
+              <span class="speed-unit">KM/H</span>
+            </div>
+            <div id="hud-drift-badge" class="status-badge">TCSD</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Hand: Brake & Gas Pedals -->
+      <div class="controls-right">
+        <button id="pedal-brake" class="pedal pedal-brake" type="button" aria-label="Brake">
+          <span class="pedal-ribs"></span>
+          <span class="pedal-label">BRK</span>
+        </button>
+        <button id="pedal-gas" class="pedal pedal-gas" type="button" aria-label="Gas">
+          <span class="pedal-ribs"></span>
+          <span class="pedal-label">GAS</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Start / Title Overlay -->
+  <section id="overlay-start" class="overlay visible" aria-label="Redline Start Screen">
+    <div class="panel start-panel">
+      <div class="brand-badge">NO HESI // ENDLESS NIGHT HIGHWAY</div>
+      <h1 class="brand-title">RED<span>LINE</span></h1>
+      <p class="brand-sub">Weave through midnight traffic at 300+ KM/H. Chain razor-close near misses to multiply your score.</p>
+
+      <div class="start-meta">
+        <div class="meta-chip">
+          <span class="meta-k">BEST RUN</span>
+          <span id="start-best" class="meta-v tabular">0</span>
+        </div>
+        <div class="meta-chip">
+          <span class="meta-k">STEERING</span>
+          <span id="start-steer-mode" class="meta-v">TOUCH + KEYS</span>
+        </div>
+      </div>
+
+      <div class="start-actions">
+        <button id="btn-start-drive" class="btn-primary" type="button">
+          <span>IGNITION // DRIVE</span>
+        </button>
+        <button id="btn-start-gyro" class="btn-secondary" type="button">
+          <span>ENABLE GYRO STEER</span>
+        </button>
+      </div>
+      <div id="gyro-feedback" class="gyro-feedback" aria-live="polite"></div>
+
+      <div class="controls-legend">
+        <span><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS</span>
+        <span><b>Desktop:</b> WASD / Arrows &bull; Space H-Brake &bull; C Cam &bull; T TCS</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Crash / Game Over Overlay -->
+  <section id="overlay-crash" class="overlay" aria-label="Run Summary">
+    <div class="panel crash-panel">
+      <div id="crash-record-badge" class="record-badge hidden">NEW HIGH SCORE</div>
+      <h2 class="crash-title">WRECKED</h2>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-k">SCORE</span>
+          <span id="crash-score" class="stat-v accent tabular">0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-k">TOP SPEED</span>
+          <span id="crash-topspeed" class="stat-v tabular">0 KM/H</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-k">NEAR MISSES</span>
+          <span id="crash-nearmisses" class="stat-v tabular">0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-k">MAX COMBO</span>
+          <span id="crash-maxcombo" class="stat-v tabular">x1</span>
+        </div>
+      </div>
+
+      <div class="start-actions">
+        <button id="btn-restart" class="btn-primary" type="button">
+          <span>DRIVE AGAIN</span>
+        </button>
+      </div>
+      <p class="restart-hint">Press <b>R</b> or <b>Enter</b> to relaunch</p>
+    </div>
+  </section>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

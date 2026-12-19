@@ -1,0 +1,247 @@
+import { createPhysics } from './physics.js';
+import { createScene } from './scene.js';
+import { createTraffic } from './traffic.js';
+import { createInput } from './input.js';
+import { createAudio } from './audio.js';
+import { createHUD } from './hud.js';
+
+const BEST_SCORE_KEY = 'redline_best_score_v1';
+
+function loadBestScore() {
+  try {
+    const raw = window.localStorage.getItem(BEST_SCORE_KEY);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestScore(value) {
+  try {
+    window.localStorage.setItem(BEST_SCORE_KEY, String(Math.floor(value)));
+  } catch {
+    // Ignore private-mode storage restrictions
+  }
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+        // Non-fatal if SW is blocked in local preview or private browsing
+      });
+    });
+  }
+}
+
+function init() {
+  registerServiceWorker();
+
+  const canvas = document.getElementById('game-canvas');
+  if (!canvas) return;
+
+  const sceneMgr = createScene(canvas);
+  const physics = createPhysics();
+  const traffic = createTraffic(sceneMgr.scene);
+  const audio = createAudio();
+
+  let mode = 'menu'; // 'menu' | 'playing' | 'crashed'
+  let score = 0;
+  let bestScore = loadBestScore();
+  let isNewBest = false;
+  let crashSummaryTimer = 0;
+  let crashOverlayShown = false;
+
+  // Reusable crash summary object (zero per-frame allocations)
+  const crashSummary = {
+    score: 0,
+    topSpeedKmh: 0,
+    nearMisses: 0,
+    maxCombo: 1,
+    isNewBest: false,
+  };
+
+  function handleFirstGesture() {
+    audio.unlock();
+  }
+
+  function startNewRun() {
+    audio.unlock();
+    input.clearAllInputs();
+    physics.resetForDrive();
+    traffic.reset(true);
+    score = 0;
+    isNewBest = false;
+    crashSummaryTimer = 0;
+    crashOverlayShown = false;
+    mode = 'playing';
+    hud.showPlaying(bestScore);
+  }
+
+  function handleToggleTCS() {
+    audio.unlock();
+    const next = !physics.state.tcsEnabled;
+    physics.setTCS(next);
+    hud.setTCSDisplay(next);
+  }
+
+  function handleCycleCamera() {
+    audio.unlock();
+    const label = sceneMgr.cycleCameraMode();
+    hud.setCameraDisplay(label);
+  }
+
+  function handleToggleMute() {
+    audio.unlock();
+    const muted = audio.toggleMute();
+    hud.setMuteDisplay(muted);
+  }
+
+  async function handleRequestGyro() {
+    audio.unlock();
+    const res = await input.enableGyro();
+    hud.setGyroDisplay(input.isGyroEnabled(), res.message);
+  }
+
+  async function handleToggleGyro() {
+    audio.unlock();
+    const res = await input.toggleGyro();
+    hud.setGyroDisplay(res.enabled, res.message);
+  }
+
+  function handleRestartOrStartKey() {
+    if (mode === 'menu' || (mode === 'crashed' && crashOverlayShown)) {
+      startNewRun();
+    }
+  }
+
+  const input = createInput({
+    onFirstGesture: handleFirstGesture,
+    onCycleCamera: handleCycleCamera,
+    onToggleTCS: handleToggleTCS,
+    onToggleMute: handleToggleMute,
+    onRestartOrStart: handleRestartOrStartKey,
+    onGyroStateChange: (enabled, msg) => hud.setGyroDisplay(enabled, msg),
+  });
+
+  const hud = createHUD({
+    onStartDrive: startNewRun,
+    onRestartDrive: startNewRun,
+    onRequestGyro: handleRequestGyro,
+    onToggleGyro: handleToggleGyro,
+    onToggleTCS: handleToggleTCS,
+    onCycleCamera: handleCycleCamera,
+    onToggleMute: handleToggleMute,
+  });
+
+  // Pause audio cleanly if the app goes into background on mobile
+  document.addEventListener('visibilitychange', () => {
+    audio.setBackgroundPaused(document.hidden);
+  });
+
+  // Initial UI & scenic night highway showcase
+  physics.resetForMenu();
+  traffic.reset(true);
+  hud.setTCSDisplay(physics.state.tcsEnabled);
+  hud.setCameraDisplay(sceneMgr.getCameraMode());
+  hud.setGyroDisplay(false, '');
+  hud.setMuteDisplay(false);
+  hud.showMenu(bestScore);
+
+  let lastTime = performance.now();
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+
+    // 60 FPS safeguard: strictly clamp frame dt to <= 0.05s
+    const rawDt = (now - lastTime) * 0.001;
+    lastTime = now;
+    const dt = rawDt > 0 ? Math.min(rawDt, 0.05) : 1 / 60;
+
+    const isPlaying = mode === 'playing';
+    const isMenu = mode === 'menu';
+
+    // 1. Poll controls
+    const controls = input.update(dt);
+
+    // 2. Step vehicle physics
+    const pState = physics.update(dt, controls, isMenu);
+
+    // 3. Step multi-lane traffic & near-miss scoring
+    const tRes = traffic.update(dt, pState, isPlaying);
+
+    if (isPlaying) {
+      // Continuous high-speed flow score above 115 km/h (+25% bonus with TCS OFF)
+      if (pState.speedKmh > 115) {
+        const flowRate = (pState.speedKmh - 105) * 0.48 * tRes.combo * (pState.tcsEnabled ? 1 : 1.25);
+        score += flowRate * dt;
+      }
+
+      if (tRes.nearMissTriggered) {
+        score += tRes.nearMissPoints;
+        audio.playNearMiss(tRes.combo, tRes.nearMissTier);
+        sceneMgr.addCameraShake(0.14 + tRes.nearMissTier * 0.06);
+        hud.triggerNearMissToast(
+          tRes.nearMissTier,
+          tRes.nearMissPoints,
+          tRes.combo,
+          tRes.tcsOffBonus
+        );
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        isNewBest = true;
+      }
+
+      if (pState.justShifted) {
+        audio.playShiftPop();
+      }
+
+      if (pState.scrapeIntensity > 0.15) {
+        audio.playScrape(pState.scrapeIntensity);
+      }
+
+      if (tRes.collided) {
+        mode = 'crashed';
+        physics.triggerCrash(tRes.impactSide);
+        sceneMgr.emitSparks(pState.x + tRes.impactSide * 0.9, 0.75, -1.2, tRes.impactSide, 18);
+        sceneMgr.addCameraShake(1.0);
+        hud.triggerFlash('crash', 0.35);
+        audio.playCrash();
+        if (isNewBest) {
+          saveBestScore(bestScore);
+        }
+        crashSummary.score = score;
+        crashSummary.topSpeedKmh = pState.topSpeedKmh;
+        crashSummary.nearMisses = tRes.nearMissCount;
+        crashSummary.maxCombo = tRes.maxCombo;
+        crashSummary.isNewBest = isNewBest;
+        crashSummaryTimer = 0.55;
+        crashOverlayShown = false;
+      }
+    } else if (mode === 'crashed' && !crashOverlayShown) {
+      crashSummaryTimer -= dt;
+      if (crashSummaryTimer <= 0) {
+        crashOverlayShown = true;
+        hud.showCrashSummary(crashSummary);
+      }
+    }
+
+    // 4. Update procedural audio
+    audio.update(pState, isPlaying);
+
+    // 5. Render 3D night highway scene
+    sceneMgr.update(dt, pState);
+
+    // 6. Update cached HUD telemetry
+    if (!isMenu) {
+      hud.update(dt, pState, score, bestScore, tRes.combo, tRes.comboRatio);
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+init();
