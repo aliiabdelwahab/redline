@@ -110,7 +110,44 @@ function init() {
     hud.setGyroDisplay(res.enabled, res.message);
   }
 
+  function handleOpenWheelModal() {
+    audio.unlock();
+    input.cancelBindingCapture();
+    hud.setWheelModalOpen(true, input.getGamepadStatus());
+  }
+
+  function handleCloseWheelModal() {
+    input.cancelBindingCapture();
+    hud.setWheelModalOpen(false);
+  }
+
+  function handleBindWheelControl(target) {
+    audio.unlock();
+    const status = input.getGamepadStatus();
+    if (status.bindingTarget === target) {
+      input.cancelBindingCapture();
+      hud.syncWheelConfigUI(status.config, null);
+      return;
+    }
+    hud.syncWheelConfigUI(status.config, target);
+    input.startBindingCapture(target, () => {
+      hud.syncWheelConfigUI(input.getGamepadStatus().config, null);
+    });
+  }
+
+  function handleUpdateWheelSettings(partial) {
+    const cfg = input.updateWheelSettings(partial);
+    hud.syncWheelConfigUI(cfg, input.getGamepadStatus().bindingTarget);
+  }
+
+  function handleResetWheelConfig() {
+    input.cancelBindingCapture();
+    const cfg = input.resetWheelConfig();
+    hud.syncWheelConfigUI(cfg, null);
+  }
+
   function handleRestartOrStartKey() {
+    if (hud.isWheelModalOpen()) return;
     if (mode === 'menu' || (mode === 'crashed' && crashOverlayShown)) {
       startNewRun();
     }
@@ -123,6 +160,7 @@ function init() {
     onToggleMute: handleToggleMute,
     onRestartOrStart: handleRestartOrStartKey,
     onGyroStateChange: (enabled, msg) => hud.setGyroDisplay(enabled, msg),
+    onGamepadStateChange: (info) => hud.setGamepadDisplay(info),
   });
 
   const hud = createHUD({
@@ -133,6 +171,17 @@ function init() {
     onToggleTCS: handleToggleTCS,
     onCycleCamera: handleCycleCamera,
     onToggleMute: handleToggleMute,
+    onOpenWheelModal: handleOpenWheelModal,
+    onCloseWheelModal: handleCloseWheelModal,
+    onBindWheelControl: handleBindWheelControl,
+    onUpdateWheelSettings: handleUpdateWheelSettings,
+    onResetWheelConfig: handleResetWheelConfig,
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && hud.isWheelModalOpen()) {
+      handleCloseWheelModal();
+    }
   });
 
   // Pause audio cleanly if the app goes into background on mobile
@@ -146,6 +195,7 @@ function init() {
   hud.setTCSDisplay(physics.state.tcsEnabled);
   hud.setCameraDisplay(sceneMgr.getCameraMode());
   hud.setGyroDisplay(false, '');
+  hud.setGamepadDisplay(input.getGamepadStatus());
   hud.setMuteDisplay(false);
   hud.showMenu(bestScore);
 
@@ -159,11 +209,19 @@ function init() {
     lastTime = now;
     const dt = rawDt > 0 ? Math.min(rawDt, 0.05) : 1 / 60;
 
+    const wheelModalOpen = hud.isWheelModalOpen();
     const isPlaying = mode === 'playing';
     const isMenu = mode === 'menu';
 
-    // 1. Poll controls
+    // 1. Poll controls (keeps Gamepad API & wheel calibration monitor live even when paused)
     const controls = input.update(dt);
+    if (wheelModalOpen) {
+      hud.updateWheelMonitor(controls);
+      if (isPlaying) {
+        // Pause simulation while calibrating wheel/pedals mid-run so you don't crash!
+        return;
+      }
+    }
 
     // 2. Step vehicle physics
     const pState = physics.update(dt, controls, isMenu);

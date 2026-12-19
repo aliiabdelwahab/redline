@@ -74,6 +74,11 @@
           <span class="pill-label">STEER</span>
           <span id="gyro-state" class="pill-state">TOUCH</span>
         </button>
+        <button id="btn-wheel" class="hud-pill" type="button" title="Steering Wheel & Pedals Setup">
+          <span class="pill-dot wheel-dot" id="wheel-dot"></span>
+          <span class="pill-label">WHEEL</span>
+          <span id="wheel-state" class="pill-state">SETUP</span>
+        </button>
         <button id="btn-mute" class="hud-pill icon-pill" type="button" aria-pressed="false" aria-label="Toggle Sound" title="Toggle Audio (M)">
           <span id="mute-state">SFX</span>
         </button>
@@ -163,12 +168,15 @@
         <button id="btn-start-gyro" class="btn-secondary" type="button">
           <span>ENABLE GYRO STEER</span>
         </button>
+        <button id="btn-start-wheel" class="btn-secondary" type="button">
+          <span>WHEEL / PEDALS</span>
+        </button>
       </div>
       <div id="gyro-feedback" class="gyro-feedback" aria-live="polite"></div>
 
       <div class="controls-legend">
         <span><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS</span>
-        <span><b>Desktop:</b> WASD / Arrows &bull; Space H-Brake &bull; C Cam &bull; T TCS</span>
+        <span><b>Desktop &amp; Wheel:</b> USB Wheel + Pedals / Gamepad &bull; WASD / Arrows &bull; Space H-Brake &bull; C Cam &bull; T TCS</span>
       </div>
     </div>
   </section>
@@ -204,6 +212,118 @@
         </button>
       </div>
       <p class="restart-hint">Press <b>R</b> or <b>Enter</b> to relaunch</p>
+    </div>
+  </section>
+
+  <!-- Wheel / Pedals / Gamepad Setup & Calibration Overlay -->
+  <section id="overlay-wheel" class="overlay" aria-label="Wheel and Pedals Setup">
+    <div class="panel wheel-panel">
+      <div class="wheel-header">
+        <div>
+          <div class="brand-badge">GAMEPAD API // ANALOG INPUT</div>
+          <h2 class="wheel-title">WHEEL &amp; PEDALS</h2>
+        </div>
+        <button id="btn-wheel-close" class="btn-primary btn-compact" type="button">DONE</button>
+      </div>
+
+      <div id="wheel-device-bar" class="wheel-device-bar">
+        <span id="wheel-device-dot" class="pill-dot wheel-dot"></span>
+        <span id="wheel-device-name">No wheel or controller detected — press any pedal or button to wake</span>
+      </div>
+
+      <!-- Real-time input monitor -->
+      <div class="wheel-monitor">
+        <div class="mon-row">
+          <span class="mon-label">STEER</span>
+          <div class="mon-track mon-steer-track">
+            <div class="mon-center-line"></div>
+            <div id="mon-steer-dot" class="mon-steer-dot"></div>
+          </div>
+          <span id="mon-steer-val" class="mon-val tabular">0%</span>
+        </div>
+        <div class="mon-row">
+          <span class="mon-label">GAS</span>
+          <div class="mon-track">
+            <div id="mon-gas-bar" class="mon-bar mon-gas"></div>
+          </div>
+          <span id="mon-gas-val" class="mon-val tabular">0%</span>
+        </div>
+        <div class="mon-row">
+          <span class="mon-label">BRAKE</span>
+          <div class="mon-track">
+            <div id="mon-brake-bar" class="mon-bar mon-brake"></div>
+          </div>
+          <span id="mon-brake-val" class="mon-val tabular">0%</span>
+        </div>
+        <div class="mon-row">
+          <span class="mon-label">H-BRK</span>
+          <div class="mon-track">
+            <div id="mon-hb-bar" class="mon-bar mon-hb"></div>
+          </div>
+          <span id="mon-hb-val" class="mon-val tabular">0%</span>
+        </div>
+      </div>
+
+      <!-- 1-click calibration bindings -->
+      <div class="bind-grid">
+        <div class="bind-row">
+          <span class="bind-name">STEER AXIS</span>
+          <span id="bind-val-steer" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="steer">BIND</button>
+        </div>
+        <div class="bind-row">
+          <span class="bind-name">GAS PEDAL</span>
+          <span id="bind-val-gas" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="gas">BIND</button>
+        </div>
+        <div class="bind-row">
+          <span class="bind-name">BRAKE PEDAL</span>
+          <span id="bind-val-brake" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="brake">BIND</button>
+        </div>
+        <div class="bind-row">
+          <span class="bind-name">HANDBRAKE</span>
+          <span id="bind-val-handbrake" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="handbrake">BIND</button>
+        </div>
+        <div class="bind-row">
+          <span class="bind-name">CAMERA BTN</span>
+          <span id="bind-val-camera" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="camera">BIND</button>
+        </div>
+        <div class="bind-row">
+          <span class="bind-name">TCS TOGGLE</span>
+          <span id="bind-val-tcs" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="tcs">BIND</button>
+        </div>
+      </div>
+
+      <div id="wheel-bind-hint" class="wheel-bind-hint">
+        Leave pedals untouched, click <b>BIND</b>, then press the pedal or turn the wheel. Supports inverted &amp; separate USB pedals.
+      </div>
+
+      <!-- Wheel tuning controls -->
+      <div class="wheel-tuning">
+        <label class="tune-item">
+          <span class="tune-head">
+            <span>STEER SENSITIVITY</span>
+            <b id="tune-sens-val" class="tabular">1.6x</b>
+          </span>
+          <input id="tune-sens" type="range" min="0.8" max="3.5" step="0.1" value="1.6" />
+        </label>
+        <label class="tune-item">
+          <span class="tune-head">
+            <span>DEADZONE</span>
+            <b id="tune-dz-val" class="tabular">3%</b>
+          </span>
+          <input id="tune-dz" type="range" min="0" max="15" step="1" value="3" />
+        </label>
+      </div>
+
+      <div class="wheel-footer-actions">
+        <button id="btn-wheel-invert" class="btn-secondary btn-compact" type="button">INVERT STEER: OFF</button>
+        <button id="btn-wheel-reset" class="btn-secondary btn-compact" type="button">RESET DEFAULTS</button>
+      </div>
     </div>
   </section>
 

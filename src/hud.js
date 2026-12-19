@@ -1,4 +1,14 @@
-// Responsive landscape automotive HUD with cached DOM updates (zero per-frame thrashing)
+// Responsive landscape automotive HUD + Wheel & Pedals modal with cached DOM updates
+
+function formatBindingLabel(binding) {
+  if (!binding || binding.kind === 'auto') return 'AUTO';
+  const devPrefix = binding.padIndex >= 0 ? `D${binding.padIndex + 1} ` : '';
+  if (binding.kind === 'axis') {
+    const dir = binding.active < binding.rest ? '-' : '+';
+    return `${devPrefix}AX${binding.index}${dir}`;
+  }
+  return `${devPrefix}BTN ${binding.index}`;
+}
 
 export function createHUD(callbacks) {
   const {
@@ -9,11 +19,17 @@ export function createHUD(callbacks) {
     onToggleTCS,
     onCycleCamera,
     onToggleMute,
+    onOpenWheelModal,
+    onCloseWheelModal,
+    onBindWheelControl,
+    onUpdateWheelSettings,
+    onResetWheelConfig,
   } = callbacks;
 
   const hudEl = document.getElementById('hud');
   const overlayStart = document.getElementById('overlay-start');
   const overlayCrash = document.getElementById('overlay-crash');
+  const overlayWheel = document.getElementById('overlay-wheel');
   const fxFlash = document.getElementById('fx-flash');
   const fxVignette = document.getElementById('fx-vignette');
 
@@ -41,6 +57,9 @@ export function createHUD(callbacks) {
   const btnGyro = document.getElementById('btn-gyro');
   const gyroState = document.getElementById('gyro-state');
 
+  const btnWheel = document.getElementById('btn-wheel');
+  const wheelState = document.getElementById('wheel-state');
+
   const btnMute = document.getElementById('btn-mute');
   const muteState = document.getElementById('mute-state');
 
@@ -48,6 +67,7 @@ export function createHUD(callbacks) {
   const startSteerModeEl = document.getElementById('start-steer-mode');
   const btnStartDrive = document.getElementById('btn-start-drive');
   const btnStartGyro = document.getElementById('btn-start-gyro');
+  const btnStartWheel = document.getElementById('btn-start-wheel');
   const gyroFeedbackEl = document.getElementById('gyro-feedback');
 
   const crashRecordBadge = document.getElementById('crash-record-badge');
@@ -56,6 +76,36 @@ export function createHUD(callbacks) {
   const crashNearMissesEl = document.getElementById('crash-nearmisses');
   const crashMaxComboEl = document.getElementById('crash-maxcombo');
   const btnRestart = document.getElementById('btn-restart');
+
+  // Wheel & Pedals modal elements
+  const btnWheelClose = document.getElementById('btn-wheel-close');
+  const wheelDeviceBar = document.getElementById('wheel-device-bar');
+  const wheelDeviceName = document.getElementById('wheel-device-name');
+  const wheelBindHint = document.getElementById('wheel-bind-hint');
+  const monSteerDot = document.getElementById('mon-steer-dot');
+  const monSteerVal = document.getElementById('mon-steer-val');
+  const monGasBar = document.getElementById('mon-gas-bar');
+  const monGasVal = document.getElementById('mon-gas-val');
+  const monBrakeBar = document.getElementById('mon-brake-bar');
+  const monBrakeVal = document.getElementById('mon-brake-val');
+  const monHbBar = document.getElementById('mon-hb-bar');
+  const monHbVal = document.getElementById('mon-hb-val');
+  const tuneSens = document.getElementById('tune-sens');
+  const tuneSensVal = document.getElementById('tune-sens-val');
+  const tuneDz = document.getElementById('tune-dz');
+  const tuneDzVal = document.getElementById('tune-dz-val');
+  const btnWheelInvert = document.getElementById('btn-wheel-invert');
+  const btnWheelReset = document.getElementById('btn-wheel-reset');
+
+  const bindButtons = overlayWheel ? overlayWheel.querySelectorAll('[data-bind]') : [];
+  const bindBadges = {
+    steer: document.getElementById('bind-val-steer'),
+    gas: document.getElementById('bind-val-gas'),
+    brake: document.getElementById('bind-val-brake'),
+    handbrake: document.getElementById('bind-val-handbrake'),
+    camera: document.getElementById('bind-val-camera'),
+    tcs: document.getElementById('bind-val-tcs'),
+  };
 
   // Cached values to prevent redundant DOM writes
   let lastSpeed = -1;
@@ -72,28 +122,69 @@ export function createHUD(callbacks) {
 
   let toastTimer = 0;
   let flashTimer = 0;
+  let wheelModalOpen = false;
+  let cachedGyroEnabled = false;
+  let cachedGamepadConnected = false;
+  let cachedGamepadIsWheel = false;
 
   // Bind UI buttons
-  if (btnStartDrive) {
-    btnStartDrive.addEventListener('click', () => onStartDrive && onStartDrive());
+  if (btnStartDrive) btnStartDrive.addEventListener('click', () => onStartDrive && onStartDrive());
+  if (btnRestart) btnRestart.addEventListener('click', () => onRestartDrive && onRestartDrive());
+  if (btnStartGyro) btnStartGyro.addEventListener('click', () => onRequestGyro && onRequestGyro());
+  if (btnStartWheel) btnStartWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
+  if (btnTcs) btnTcs.addEventListener('click', () => onToggleTCS && onToggleTCS());
+  if (btnCam) btnCam.addEventListener('click', () => onCycleCamera && onCycleCamera());
+  if (btnGyro) btnGyro.addEventListener('click', () => onToggleGyro && onToggleGyro());
+  if (btnWheel) btnWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
+  if (btnMute) btnMute.addEventListener('click', () => onToggleMute && onToggleMute());
+  if (btnWheelClose) btnWheelClose.addEventListener('click', () => onCloseWheelModal && onCloseWheelModal());
+
+  for (let i = 0; i < bindButtons.length; i++) {
+    const btn = bindButtons[i];
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-bind');
+      if (target && onBindWheelControl) onBindWheelControl(target);
+    });
   }
-  if (btnRestart) {
-    btnRestart.addEventListener('click', () => onRestartDrive && onRestartDrive());
+
+  if (tuneSens) {
+    tuneSens.addEventListener('input', () => {
+      const val = Number(tuneSens.value);
+      if (tuneSensVal) tuneSensVal.textContent = `${val.toFixed(1)}x`;
+      if (onUpdateWheelSettings) onUpdateWheelSettings({ steerSensitivity: val });
+    });
   }
-  if (btnStartGyro) {
-    btnStartGyro.addEventListener('click', () => onRequestGyro && onRequestGyro());
+
+  if (tuneDz) {
+    tuneDz.addEventListener('input', () => {
+      const pct = Number(tuneDz.value);
+      if (tuneDzVal) tuneDzVal.textContent = `${pct}%`;
+      if (onUpdateWheelSettings) onUpdateWheelSettings({ deadzone: pct / 100 });
+    });
   }
-  if (btnTcs) {
-    btnTcs.addEventListener('click', () => onToggleTCS && onToggleTCS());
+
+  if (btnWheelInvert) {
+    btnWheelInvert.addEventListener('click', () => {
+      const isCurrentlyOn = btnWheelInvert.classList.contains('enabled');
+      if (onUpdateWheelSettings) onUpdateWheelSettings({ invertSteer: !isCurrentlyOn });
+    });
   }
-  if (btnCam) {
-    btnCam.addEventListener('click', () => onCycleCamera && onCycleCamera());
+
+  if (btnWheelReset) {
+    btnWheelReset.addEventListener('click', () => {
+      if (onResetWheelConfig) onResetWheelConfig();
+    });
   }
-  if (btnGyro) {
-    btnGyro.addEventListener('click', () => onToggleGyro && onToggleGyro());
-  }
-  if (btnMute) {
-    btnMute.addEventListener('click', () => onToggleMute && onToggleMute());
+
+  function syncSteerModeChip() {
+    if (!startSteerModeEl) return;
+    if (cachedGamepadConnected) {
+      startSteerModeEl.textContent = cachedGamepadIsWheel ? 'WHEEL + PEDALS' : 'GAMEPAD READY';
+    } else if (cachedGyroEnabled) {
+      startSteerModeEl.textContent = 'GYRO + TOUCH';
+    } else {
+      startSteerModeEl.textContent = 'TOUCH + KEYS';
+    }
   }
 
   function showMenu(bestScore) {
@@ -125,6 +216,122 @@ export function createHUD(callbacks) {
     if (overlayCrash) overlayCrash.classList.add('visible');
   }
 
+  function setWheelModalOpen(open, status) {
+    wheelModalOpen = Boolean(open);
+    if (overlayWheel) {
+      overlayWheel.classList.toggle('visible', wheelModalOpen);
+    }
+    if (wheelModalOpen && status) {
+      setGamepadDisplay(status);
+      syncWheelConfigUI(status.config, null);
+    }
+  }
+
+  function isWheelModalOpen() {
+    return wheelModalOpen;
+  }
+
+  function setGamepadDisplay(info) {
+    cachedGamepadConnected = Boolean(info && info.connected);
+    cachedGamepadIsWheel = Boolean(info && info.isWheel);
+    syncSteerModeChip();
+
+    if (btnWheel) {
+      btnWheel.classList.toggle('wheel-connected', cachedGamepadConnected);
+    }
+    if (wheelState) {
+      wheelState.textContent = cachedGamepadConnected
+        ? cachedGamepadIsWheel
+          ? 'READY'
+          : 'PAD'
+        : 'SETUP';
+    }
+    if (btnStartWheel) {
+      btnStartWheel.classList.toggle('enabled', cachedGamepadConnected);
+      const sp = btnStartWheel.querySelector('span');
+      if (sp) {
+        sp.textContent = cachedGamepadConnected
+          ? cachedGamepadIsWheel
+            ? 'WHEEL CONNECTED'
+            : 'GAMEPAD CONNECTED'
+          : 'WHEEL / PEDALS';
+      }
+    }
+    if (wheelDeviceBar) {
+      wheelDeviceBar.classList.toggle('connected', cachedGamepadConnected);
+    }
+    if (wheelDeviceName) {
+      if (cachedGamepadConnected) {
+        const extra = info.count > 1 ? ` (+${info.count - 1} USB device)` : '';
+        wheelDeviceName.textContent = `${info.name}${extra}`;
+      } else {
+        wheelDeviceName.textContent =
+          'No wheel or controller detected — press any pedal or button to wake';
+      }
+    }
+  }
+
+  function syncWheelConfigUI(cfg, listeningTarget) {
+    if (!cfg) return;
+    const keys = ['steer', 'gas', 'brake', 'handbrake', 'camera', 'tcs'];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (bindBadges[k]) {
+        bindBadges[k].textContent = formatBindingLabel(cfg[k]);
+      }
+    }
+    for (let i = 0; i < bindButtons.length; i++) {
+      const btn = bindButtons[i];
+      const target = btn.getAttribute('data-bind');
+      const isListening = target === listeningTarget;
+      btn.classList.toggle('listening', isListening);
+      btn.textContent = isListening ? 'MOVE...' : 'BIND';
+    }
+    if (wheelBindHint) {
+      wheelBindHint.classList.toggle('active-listen', Boolean(listeningTarget));
+      if (listeningTarget === 'steer') {
+        wheelBindHint.textContent = 'Turn your steering wheel left or right now...';
+      } else if (listeningTarget === 'gas') {
+        wheelBindHint.textContent = 'Press your GAS pedal all the way down now...';
+      } else if (listeningTarget === 'brake') {
+        wheelBindHint.textContent = 'Press your BRAKE pedal all the way down now...';
+      } else if (listeningTarget) {
+        wheelBindHint.textContent = `Press the ${listeningTarget.toUpperCase()} button, paddle, or lever now...`;
+      } else {
+        wheelBindHint.innerHTML =
+          'Leave pedals untouched, click <b>BIND</b>, then press the pedal or turn the wheel. Supports inverted &amp; separate USB pedals.';
+      }
+    }
+    if (tuneSens) tuneSens.value = String(cfg.steerSensitivity);
+    if (tuneSensVal) tuneSensVal.textContent = `${Number(cfg.steerSensitivity).toFixed(1)}x`;
+    const dzPct = Math.round((cfg.deadzone || 0) * 100);
+    if (tuneDz) tuneDz.value = String(dzPct);
+    if (tuneDzVal) tuneDzVal.textContent = `${dzPct}%`;
+    if (btnWheelInvert) {
+      btnWheelInvert.classList.toggle('enabled', Boolean(cfg.invertSteer));
+      btnWheelInvert.textContent = cfg.invertSteer ? 'INVERT STEER: ON' : 'INVERT STEER: OFF';
+    }
+  }
+
+  function updateWheelMonitor(controls) {
+    if (!wheelModalOpen) return;
+    const s = controls.gamepadSteer;
+    const g = controls.gamepadGas;
+    const b = controls.gamepadBrake;
+    const h = controls.gamepadHandbrake;
+
+    if (monSteerDot) {
+      monSteerDot.style.left = `${(50 + s * 48).toFixed(1)}%`;
+    }
+    if (monSteerVal) monSteerVal.textContent = `${Math.round(s * 100)}%`;
+    if (monGasBar) monGasBar.style.transform = `scaleX(${g.toFixed(3)})`;
+    if (monGasVal) monGasVal.textContent = `${Math.round(g * 100)}%`;
+    if (monBrakeBar) monBrakeBar.style.transform = `scaleX(${b.toFixed(3)})`;
+    if (monBrakeVal) monBrakeVal.textContent = `${Math.round(b * 100)}%`;
+    if (monHbBar) monHbBar.style.transform = `scaleX(${h.toFixed(3)})`;
+    if (monHbVal) monHbVal.textContent = `${Math.round(h * 100)}%`;
+  }
+
   function setBestScore(bestScore) {
     const val = Math.floor(bestScore);
     if (val === lastBest) return;
@@ -152,6 +359,9 @@ export function createHUD(callbacks) {
   }
 
   function setGyroDisplay(enabled, feedbackMessage) {
+    cachedGyroEnabled = Boolean(enabled);
+    syncSteerModeChip();
+
     if (btnGyro) {
       btnGyro.classList.toggle('gyro-on', enabled);
       btnGyro.setAttribute('aria-pressed', String(enabled));
@@ -161,9 +371,6 @@ export function createHUD(callbacks) {
     }
     if (steerPad) {
       steerPad.classList.toggle('gyro-dim', enabled);
-    }
-    if (startSteerModeEl) {
-      startSteerModeEl.textContent = enabled ? 'GYRO + TOUCH' : 'TOUCH + KEYS';
     }
     if (btnStartGyro) {
       btnStartGyro.classList.toggle('enabled', enabled);
@@ -193,7 +400,6 @@ export function createHUD(callbacks) {
     nearMissEl.classList.remove('tier-max', 'tier-high', 'show');
     if (tier === 3) nearMissEl.classList.add('tier-max');
     else if (tier === 2) nearMissEl.classList.add('tier-high');
-    // Force crisp show state
     nearMissEl.classList.add('show');
     toastTimer = 1.45;
 
@@ -208,7 +414,6 @@ export function createHUD(callbacks) {
   }
 
   function update(dt, physicsState, score, bestScore, combo, comboRatio) {
-    // Speedometer
     const spd = Math.round(physicsState.speedKmh);
     if (spd !== lastSpeed) {
       lastSpeed = spd;
@@ -219,13 +424,11 @@ export function createHUD(callbacks) {
       }
     }
 
-    // Gear
     if (physicsState.gear !== lastGear) {
       lastGear = physicsState.gear;
       if (gearEl) gearEl.textContent = String(lastGear);
     }
 
-    // RPM Bar
     const rpmPct = Math.round(Math.max(4, Math.min(100, physicsState.rpm * 100)));
     if (rpmPct !== lastRpmPct) {
       lastRpmPct = rpmPct;
@@ -238,7 +441,6 @@ export function createHUD(callbacks) {
       if (rpmBar) rpmBar.classList.toggle('redline', isRedline);
     }
 
-    // TCS intervention indicator + Drift / TCS status badge
     if (physicsState.tcsActive !== lastTcsIntervening) {
       lastTcsIntervening = physicsState.tcsActive;
       if (tcsDot) tcsDot.classList.toggle('intervening', lastTcsIntervening);
@@ -261,7 +463,6 @@ export function createHUD(callbacks) {
       }
     }
 
-    // Live steering thumb indicator
     const steerPct = Math.round(physicsState.steerAngle * 62);
     if (steerPct !== lastSteerPct) {
       lastSteerPct = steerPct;
@@ -270,7 +471,6 @@ export function createHUD(callbacks) {
       }
     }
 
-    // Score & Best
     const intScore = Math.floor(score);
     if (intScore !== lastScore) {
       lastScore = intScore;
@@ -278,7 +478,6 @@ export function createHUD(callbacks) {
     }
     setBestScore(bestScore);
 
-    // Combo pill & timer bar
     if (combo !== lastCombo) {
       lastCombo = combo;
       if (comboWrap) comboWrap.classList.toggle('hidden', combo <= 1);
@@ -292,7 +491,6 @@ export function createHUD(callbacks) {
       }
     }
 
-    // Toast & screen flash decay
     if (toastTimer > 0) {
       toastTimer -= dt;
       if (toastTimer <= 0 && nearMissEl) {
@@ -311,6 +509,11 @@ export function createHUD(callbacks) {
     showMenu,
     showPlaying,
     showCrashSummary,
+    setWheelModalOpen,
+    isWheelModalOpen,
+    setGamepadDisplay,
+    syncWheelConfigUI,
+    updateWheelMonitor,
     setBestScore,
     setTCSDisplay,
     setCameraDisplay,
