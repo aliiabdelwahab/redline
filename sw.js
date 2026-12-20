@@ -1,4 +1,4 @@
-const CACHE_NAME = 'redline-v12';
+const CACHE_NAME = 'redline-v13';
 
 const LOCAL_ASSETS = [
   './',
@@ -11,6 +11,7 @@ const LOCAL_ASSETS = [
   './src/main.js',
   './src/physics.js',
   './src/scene.js',
+  './src/carModels.js',
   './src/elantraModel.js',
   './src/traffic.js',
   './src/input.js',
@@ -54,8 +55,8 @@ self.addEventListener('fetch', (event) => {
   const isSameOrigin = url.origin === self.location.origin;
 
   if (isSameOrigin) {
-    // Cache-first for static PNG icons
-    if (url.pathname.endsWith('.png')) {
+    // Cache-first for static PNG icons & 3D GLB car models so high-detail vehicles load instantaneously after first fetch
+    if (url.pathname.endsWith('.png') || url.pathname.endsWith('.glb')) {
       event.respondWith(
         caches.match(request, { ignoreSearch: true }).then((cached) => {
           if (cached) return cached;
@@ -86,8 +87,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first with network fallback for versioned CDN ESM modules (jsDelivr Three.js)
-  if (url.hostname === 'cdn.jsdelivr.net') {
+  // Cache-first with network fallback for versioned CDN ESM modules (jsDelivr Three.js & Draco decoders)
+  if (url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'www.gstatic.com') {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;

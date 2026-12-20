@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getFeatheredShadowTexture } from './carModels.js';
 
 // Ultra-detailed procedural 2016 Hyundai Elantra MD (Facelift) 3D Model
 // Sculpted Fluidic Sculpture lofted bodyshell, curved fastback greenhouse, tilted sunroof,
@@ -146,46 +147,56 @@ function createCurvedRibbon(cols, material, mirrorX = false) {
   return new THREE.Mesh(geo, material);
 }
 
-// Procedural Night Highway Studio Reflection EnvMap for realistic metallic clearcoat paint & glass
+// High-Resolution Procedural Night Highway Studio Reflection EnvMap for realistic metallic clearcoat paint & glass
 export function createNightHighwayEnvMap(renderer) {
   if (!renderer || typeof THREE.PMREMGenerator !== 'function') return null;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  // Deep midnight sky -> soft horizon -> dark wet asphalt ground
-  const bg = ctx.createLinearGradient(0, 0, 0, 256);
-  bg.addColorStop(0.0, '#070c1a');
-  bg.addColorStop(0.32, '#131d36');
-  bg.addColorStop(0.47, '#2a3552');
-  bg.addColorStop(0.51, '#3e4258');
-  bg.addColorStop(0.56, '#141926');
-  bg.addColorStop(1.0, '#06080f');
+  // Deep midnight sky -> rich urban indigo horizon -> dark wet reflective asphalt ground
+  const bg = ctx.createLinearGradient(0, 0, 0, 512);
+  bg.addColorStop(0.0, '#070d1f');
+  bg.addColorStop(0.28, '#142042');
+  bg.addColorStop(0.45, '#2e3f68');
+  bg.addColorStop(0.50, '#4d5370');
+  bg.addColorStop(0.54, '#1b2235');
+  bg.addColorStop(0.68, '#0c101b');
+  bg.addColorStop(1.0, '#04060b');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, 1024, 512);
 
-  // Overhead highway light-strip reflections (makes curved bronze roof, hood & trunk gleam!)
-  const overhead = [
-    { x: 90, y: 58, rx: 64, ry: 12, col: 'rgba(255, 240, 214, 0.85)' },
-    { x: 256, y: 44, rx: 95, ry: 14, col: 'rgba(235, 246, 255, 0.92)' },
-    { x: 422, y: 58, rx: 64, ry: 12, col: 'rgba(255, 238, 210, 0.85)' },
-    // Soft side-horizon city/highway sheen along car flanks
-    { x: 128, y: 120, rx: 88, ry: 10, col: 'rgba(180, 215, 255, 0.45)' },
-    { x: 384, y: 120, rx: 88, ry: 10, col: 'rgba(255, 200, 155, 0.48)' },
-    // Subtle crimson taillight horizon bounce
-    { x: 256, y: 132, rx: 120, ry: 9, col: 'rgba(255, 72, 92, 0.28)' },
+  // Crisp studio-style overhead highway light ribbons (creates liquid clearcoat gleams across hoods, roofs & fenders!)
+  const strips = [
+    // Primary bright highway overhead gantries & LED fixtures
+    { x: 180, y: 92, rx: 145, ry: 22, col: 'rgba(255, 242, 218, 0.98)' },
+    { x: 512, y: 68, rx: 220, ry: 24, col: 'rgba(235, 248, 255, 1.0)' },
+    { x: 844, y: 92, rx: 145, ry: 22, col: 'rgba(255, 240, 214, 0.98)' },
+    // Secondary elongated longitudinal highway light-trails
+    { x: 340, y: 158, rx: 185, ry: 15, col: 'rgba(255, 216, 165, 0.72)' },
+    { x: 684, y: 158, rx: 185, ry: 15, col: 'rgba(182, 224, 255, 0.76)' },
+    // Sharp horizon neon & sodium city sheen reflecting along sculpted car doors & quarter panels
+    { x: 140, y: 242, rx: 165, ry: 18, col: 'rgba(130, 206, 255, 0.62)' },
+    { x: 420, y: 246, rx: 140, ry: 14, col: 'rgba(255, 198, 138, 0.62)' },
+    { x: 660, y: 246, rx: 140, ry: 14, col: 'rgba(255, 196, 136, 0.60)' },
+    { x: 890, y: 242, rx: 165, ry: 18, col: 'rgba(130, 206, 255, 0.62)' },
+    // Warm crimson brake/taillight horizon bounce
+    { x: 512, y: 266, rx: 230, ry: 16, col: 'rgba(255, 58, 86, 0.40)' },
+    // Subtle lower-flank wet asphalt bounce strips
+    { x: 260, y: 318, rx: 180, ry: 20, col: 'rgba(92, 132, 196, 0.28)' },
+    { x: 764, y: 318, rx: 180, ry: 20, col: 'rgba(198, 138, 92, 0.26)' },
   ];
 
-  for (let i = 0; i < overhead.length; i++) {
-    const o = overhead[i];
+  for (let i = 0; i < strips.length; i++) {
+    const o = strips[i];
     ctx.save();
     ctx.translate(o.x, o.y);
     ctx.scale(o.rx, o.ry);
-    const g = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1);
+    const g = ctx.createRadialGradient(0, 0, 0.04, 0, 0, 1);
     g.addColorStop(0, o.col);
-    g.addColorStop(0.55, o.col.replace(/[\d.]+\)$/, '0.28)'));
+    g.addColorStop(0.5, o.col.replace(/[\d.]+\)$/, '0.35)'));
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -193,6 +204,13 @@ export function createNightHighwayEnvMap(renderer) {
     ctx.fill();
     ctx.restore();
   }
+
+  // Sharp crisp specular light-bar lines for unmistakable automotive clearcoat reflections
+  ctx.fillStyle = 'rgba(255, 252, 245, 0.92)';
+  ctx.fillRect(360, 62, 304, 10);
+  ctx.fillStyle = 'rgba(255, 232, 190, 0.85)';
+  ctx.fillRect(96, 88, 168, 8);
+  ctx.fillRect(760, 88, 168, 8);
 
   const equirect = new THREE.CanvasTexture(canvas);
   equirect.mapping = THREE.EquirectangularReflectionMapping;
@@ -668,18 +686,18 @@ export function buildElantraMD(glowTexWarm, glowTexRed, envMap = null) {
   });
   const reflectorMat = new THREE.MeshBasicMaterial({ color: 0xd9162c });
 
-  // Ground contact shadow
+  // Ground contact shadow (feathered AO texture)
   const shadowMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.34, 4.98),
+    new THREE.PlaneGeometry(2.38, 5.15),
     new THREE.MeshBasicMaterial({
-      color: 0x000000,
+      map: getFeatheredShadowTexture(),
       transparent: true,
-      opacity: 0.74,
+      opacity: 0.92,
       depthWrite: false,
     })
   );
   shadowMesh.rotation.x = -Math.PI / 2;
-  shadowMesh.position.y = 0.025;
+  shadowMesh.position.y = 0.02;
   root.add(shadowMesh);
 
   // =========================================================================

@@ -5,6 +5,12 @@ import {
   PLAYER_HALF_W,
   PLAYER_HALF_L,
 } from './physics.js';
+import {
+  TRAFFIC_MODEL_CONFIGS,
+  loadTrafficPrototype,
+  instantiateTrafficCar,
+  getFeatheredShadowTexture,
+} from './carModels.js';
 
 const POOL_SIZE = 18;
 const SPAWN_Z_MIN = -265;
@@ -24,30 +30,51 @@ const VEHICLE_SPECS = [
 ];
 
 const TRAFFIC_COLORS = [
-  0xd8e0ec, // pearl white-silver
-  0x2c3852, // midnight navy
-  0x566175, // metallic gunmetal
-  0x1d3b32, // dark british racing green
-  0x6e2430, // burgundy
-  0x8a95a8, // silver
-  0xd4a428, // urban cab gold
-  0x1d222e, // stealth black
+  0xdbe3ef, // pearl white-silver
+  0x243452, // midnight navy metallic
+  0x4f5a6e, // metallic gunmetal
+  0x1a3a30, // dark british racing green
+  0x6b1e2c, // deep burgundy metallic
+  0x9aa5b8, // liquid silver
+  0xc89a38, // champagne gold
+  0x181c26, // obsidian black
+  0x1d4685, // cobalt blue metallic
+  0x646b78, // graphite grey
 ];
+
+function createTrafficGlowTex(inner, mid, outer) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 31);
+  g.addColorStop(0, inner);
+  g.addColorStop(0.4, mid);
+  g.addColorStop(1, outer);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 function buildTrafficMesh(spec, paintHex, shared) {
   const root = new THREE.Group();
 
-  const bodyMat = new THREE.MeshStandardMaterial({
+  const bodyMat = new THREE.MeshPhysicalMaterial({
     color: paintHex,
-    roughness: 0.34,
-    metalness: 0.56,
+    roughness: 0.24,
+    metalness: 0.62,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.65,
   });
 
-  // Ground contact shadow
+  // Soft feathered ground contact AO shadow
   const shadow = new THREE.Mesh(shared.shadowGeo, shared.shadowMat);
   shadow.rotation.x = -Math.PI / 2;
-  shadow.scale.set(spec.w * 1.15, spec.l * 1.08, 1);
-  shadow.position.y = 0.025;
+  shadow.scale.set(spec.w * 1.24, spec.l * 1.16, 1);
+  shadow.position.y = 0.018;
   root.add(shadow);
 
   // Lower body
@@ -125,43 +152,86 @@ function buildTrafficMesh(spec, paintHex, shared) {
 }
 
 export function createTraffic(threeScene) {
+  const redGlowTex = createTrafficGlowTex(
+    'rgba(255, 110, 128, 1)',
+    'rgba(255, 20, 48, 0.45)',
+    'rgba(255, 10, 36, 0)'
+  );
+  const amberGlowTex = createTrafficGlowTex(
+    'rgba(255, 225, 130, 1)',
+    'rgba(255, 155, 20, 0.5)',
+    'rgba(255, 120, 0, 0)'
+  );
+
   const shared = {
     shadowGeo: new THREE.PlaneGeometry(1, 1),
     shadowMat: new THREE.MeshBasicMaterial({
-      color: 0x000000,
+      map: getFeatheredShadowTexture(),
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.9,
       depthWrite: false,
     }),
-    glassMat: new THREE.MeshStandardMaterial({
+    glassMat: new THREE.MeshPhysicalMaterial({
       color: 0x0a1020,
-      roughness: 0.16,
-      metalness: 0.82,
+      roughness: 0.06,
+      metalness: 0.14,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 2.0,
     }),
-    headlightMat: new THREE.MeshBasicMaterial({ color: 0xf0f6ff }),
-    taillightMat: new THREE.MeshBasicMaterial({ color: 0xff1e3c }),
-    blinkMat: new THREE.MeshBasicMaterial({ color: 0xffaa18 }),
+    headlightMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 1.9, 2.0), toneMapped: false }),
+    taillightMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.18, 0.28), toneMapped: false }),
+    blinkMat: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.35, 0.12), toneMapped: false }),
     lightBarGeo: new THREE.BoxGeometry(0.38, 0.12, 0.06),
     tailBarGeo: new THREE.BoxGeometry(0.42, 0.14, 0.06),
     blinkGeo: new THREE.BoxGeometry(0.14, 0.14, 0.07),
     wheelGeo: (() => {
-      const g = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10);
+      const g = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12);
       g.rotateZ(Math.PI / 2);
       return g;
     })(),
     tireMat: new THREE.MeshStandardMaterial({ color: 0x101217, roughness: 0.85 }),
+    tailSpriteMat: new THREE.SpriteMaterial({
+      map: redGlowTex,
+      color: 0xff1a36,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    blinkSpriteMat: new THREE.SpriteMaterial({
+      map: amberGlowTex,
+      color: 0xffa818,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    rearPoolGeo: new THREE.PlaneGeometry(2.1, 2.2),
+    rearPoolMat: new THREE.MeshBasicMaterial({
+      map: redGlowTex,
+      color: 0xff1632,
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
   };
 
   // Pre-allocate full vehicle pool (zero runtime allocations!)
+  // Starts with clearcoat procedural fallbacks, then hot-swaps to real .glb cars as they finish loading!
   const pool = [];
   for (let i = 0; i < POOL_SIZE; i++) {
     const spec = VEHICLE_SPECS[i % VEHICLE_SPECS.length];
+    const archetypeIdx = i % TRAFFIC_MODEL_CONFIGS.length;
     const color = TRAFFIC_COLORS[i % TRAFFIC_COLORS.length];
     const built = buildTrafficMesh(spec, color, shared);
     built.root.visible = false;
     threeScene.add(built.root);
 
     pool.push({
+      archetypeIdx,
+      paintHex: color,
       mesh: built.root,
       blinkL: built.blinkL,
       blinkR: built.blinkR,
@@ -180,6 +250,32 @@ export function createTraffic(threeScene) {
       laneChangeDelay: 0,
       laneChangeDir: 0,
       blinkTimer: 0,
+    });
+  }
+
+  // Load all 5 real traffic GLB prototypes asynchronously and seamlessly upgrade pool slots!
+  for (let a = 0; a < TRAFFIC_MODEL_CONFIGS.length; a++) {
+    loadTrafficPrototype(a).then((proto) => {
+      if (!proto) return;
+      for (let i = 0; i < POOL_SIZE; i++) {
+        const slot = pool[i];
+        if (slot.archetypeIdx !== a) continue;
+        const realCar = instantiateTrafficCar(proto, slot.paintHex, shared);
+        realCar.root.position.copy(slot.mesh.position);
+        realCar.root.rotation.copy(slot.mesh.rotation);
+        realCar.root.visible = slot.active;
+        realCar.blinkL.visible = slot.blinkL.visible;
+        realCar.blinkR.visible = slot.blinkR.visible;
+
+        threeScene.remove(slot.mesh);
+        threeScene.add(realCar.root);
+
+        slot.mesh = realCar.root;
+        slot.blinkL = realCar.blinkL;
+        slot.blinkR = realCar.blinkR;
+        slot.halfW = realCar.halfW;
+        slot.halfL = realCar.halfL;
+      }
     });
   }
 

@@ -108,6 +108,7 @@ function init() {
   const audio = createAudio(initialCarId);
   audio.setVolume(initialVolume);
   sceneMgr.setCar(initialCarId);
+  sceneMgr.preloadAllPlayerCars(initialCarId);
 
   let mode = 'menu'; // 'menu' | 'playing' | 'crashed'
   let elantraUnlocked = false;
