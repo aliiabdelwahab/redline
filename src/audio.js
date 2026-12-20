@@ -9,15 +9,21 @@ export function createAudio(initialCarId = 'gt3rs') {
   let ctx = null;
   let unlocked = false;
   let muted = false;
+  let volume = 0.5; // Default 50% volume
+  let lastNonZeroVolume = 0.5;
   let carId =
     initialCarId === 'svj' || initialCarId === 'm3gtr' || initialCarId === 'elantra'
       ? initialCarId
       : 'gt3rs';
 
   // Persistent master & acoustic reflection nodes
-  const MASTER_VOLUME = 0.52;
   let mixBus = null;
   let masterGain = null;
+
+  function computeMasterGain() {
+    if (muted || volume <= 0.001) return 0;
+    return Math.pow(volume, 1.35) * 0.96;
+  }
   let sfxBus = null; // Shared exhaust + shift gunshot bus feeding dry + highway slapback reflection
   let cutGain = null;
   let engineBusGain = null;
@@ -299,7 +305,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     compressor.release.value = 0.11;
 
     masterGain = ctx.createGain();
-    masterGain.gain.value = muted ? 0 : MASTER_VOLUME;
+    masterGain.gain.value = computeMasterGain();
     mixBus.connect(compressor);
     compressor.connect(masterGain);
     masterGain.connect(ctx.destination);
@@ -560,10 +566,32 @@ export function createAudio(initialCarId = 'gt3rs') {
     applyCarWaves();
   }
 
+  function setVolume(nextVolume) {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(nextVolume) ? nextVolume : 0.5));
+    volume = clamped;
+    if (clamped > 0.001) {
+      lastNonZeroVolume = clamped;
+      muted = false;
+    } else {
+      muted = true;
+    }
+    if (ctx && masterGain) {
+      masterGain.gain.setTargetAtTime(computeMasterGain(), ctx.currentTime, 0.025);
+    }
+    return volume;
+  }
+
+  function getVolume() {
+    return muted ? 0 : volume;
+  }
+
   function setMuted(isMuted) {
     muted = Boolean(isMuted);
+    if (!muted && volume <= 0.001) {
+      volume = lastNonZeroVolume > 0.001 ? lastNonZeroVolume : 0.5;
+    }
     if (ctx && masterGain) {
-      masterGain.gain.setTargetAtTime(muted ? 0 : MASTER_VOLUME, ctx.currentTime, 0.04);
+      masterGain.gain.setTargetAtTime(computeMasterGain(), ctx.currentTime, 0.035);
     }
   }
 
@@ -1270,6 +1298,8 @@ export function createAudio(initialCarId = 'gt3rs') {
   return {
     unlock,
     setCar,
+    setVolume,
+    getVolume,
     setMuted,
     toggleMute,
     setBackgroundPaused,

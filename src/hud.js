@@ -23,6 +23,7 @@ export function createHUD(callbacks) {
     onTogglePDK,
     onCycleCamera,
     onToggleMute,
+    onVolumeChange,
     onOpenWheelModal,
     onCloseWheelModal,
     onBindWheelControl,
@@ -82,6 +83,11 @@ export function createHUD(callbacks) {
 
   const btnMute = document.getElementById('btn-mute');
   const muteState = document.getElementById('mute-state');
+  const hudVolumeWrap = document.getElementById('hud-volume-wrap');
+  const hudVolumeSlider = document.getElementById('hud-volume');
+  const hudVolumeVal = document.getElementById('hud-volume-val');
+  const startVolumeSlider = document.getElementById('start-volume');
+  const startVolumeVal = document.getElementById('start-volume-val');
 
   const startBrandBadge = document.getElementById('start-brand-badge');
   const carCards = overlayStart ? overlayStart.querySelectorAll('[data-car]') : [];
@@ -187,6 +193,19 @@ export function createHUD(callbacks) {
   if (btnGyro) btnGyro.addEventListener('click', () => onToggleGyro && onToggleGyro());
   if (btnWheel) btnWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
   if (btnMute) btnMute.addEventListener('click', () => onToggleMute && onToggleMute());
+
+  function bindVolumeSlider(slider) {
+    if (!slider) return;
+    slider.addEventListener('input', () => {
+      const val = Number(slider.value) / 100;
+      if (onVolumeChange) onVolumeChange(val);
+    });
+    // Blur after dragging so arrow keys / Space never stay trapped on the range input while driving
+    slider.addEventListener('change', () => slider.blur());
+    slider.addEventListener('pointerup', () => slider.blur());
+  }
+  bindVolumeSlider(hudVolumeSlider);
+  bindVolumeSlider(startVolumeSlider);
   if (btnWheelClose) btnWheelClose.addEventListener('click', () => onCloseWheelModal && onCloseWheelModal());
 
   for (let i = 0; i < bindButtons.length; i++) {
@@ -643,10 +662,32 @@ export function createHUD(callbacks) {
     }
   }
 
+  function setVolumeDisplay(volumeNorm, muted) {
+    const pct = muted ? 0 : Math.round(Math.max(0, Math.min(1, volumeNorm)) * 100);
+    const pctStr = `${pct}%`;
+
+    if (hudVolumeSlider) {
+      hudVolumeSlider.value = String(pct);
+      hudVolumeSlider.style.setProperty('--vol-pct', pctStr);
+    }
+    if (hudVolumeVal) hudVolumeVal.textContent = pctStr;
+
+    if (startVolumeSlider) {
+      startVolumeSlider.value = String(pct);
+      startVolumeSlider.style.setProperty('--vol-pct', pctStr);
+    }
+    if (startVolumeVal) startVolumeVal.textContent = pctStr;
+
+    setMuteDisplay(Boolean(muted || pct === 0));
+  }
+
   function setMuteDisplay(muted) {
     if (btnMute) {
       btnMute.classList.toggle('muted', muted);
       btnMute.setAttribute('aria-pressed', String(muted));
+    }
+    if (hudVolumeWrap) {
+      hudVolumeWrap.classList.toggle('muted', muted);
     }
     if (muteState) {
       muteState.textContent = muted ? 'MUTE' : 'SFX';
@@ -793,6 +834,7 @@ export function createHUD(callbacks) {
     setCameraDisplay,
     setGyroDisplay,
     setMuteDisplay,
+    setVolumeDisplay,
     triggerNearMissToast,
     triggerFlash,
     update,

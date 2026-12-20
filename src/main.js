@@ -7,7 +7,28 @@ import { createHUD } from './hud.js';
 
 const BEST_SCORE_KEY = 'redline_best_score_v1';
 const CAR_CHOICE_KEY = 'redline_selected_car_v1';
+const VOLUME_KEY = 'redline_volume_v1';
+const DEFAULT_VOLUME = 0.5;
 const ELANTRA_ACCESS_CODE = '9090';
+
+function loadVolume() {
+  try {
+    const raw = window.localStorage.getItem(VOLUME_KEY);
+    if (raw === null) return DEFAULT_VOLUME;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : DEFAULT_VOLUME;
+  } catch {
+    return DEFAULT_VOLUME;
+  }
+}
+
+function saveVolume(value) {
+  try {
+    window.localStorage.setItem(VOLUME_KEY, String(Math.round(value * 100) / 100));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
 
 function loadSelectedCar() {
   try {
@@ -80,10 +101,12 @@ function init() {
   if (!canvas) return;
 
   const initialCarId = loadSelectedCar();
+  const initialVolume = loadVolume();
   const sceneMgr = createScene(canvas);
   const physics = createPhysics(initialCarId);
   const traffic = createTraffic(sceneMgr.scene);
   const audio = createAudio(initialCarId);
+  audio.setVolume(initialVolume);
   sceneMgr.setCar(initialCarId);
 
   let mode = 'menu'; // 'menu' | 'playing' | 'crashed'
@@ -207,8 +230,15 @@ function init() {
   function handleToggleMute() {
     if (hud.isPinModalOpen()) return;
     audio.unlock();
-    const muted = audio.toggleMute();
-    hud.setMuteDisplay(muted);
+    audio.toggleMute();
+    hud.setVolumeDisplay(audio.getVolume(), audio.isMuted());
+  }
+
+  function handleVolumeChange(vol) {
+    audio.unlock();
+    audio.setVolume(vol);
+    saveVolume(vol);
+    hud.setVolumeDisplay(audio.getVolume(), audio.isMuted());
   }
 
   async function handleRequestGyro() {
@@ -293,6 +323,7 @@ function init() {
     onTogglePDK: handleTogglePDK,
     onCycleCamera: handleCycleCamera,
     onToggleMute: handleToggleMute,
+    onVolumeChange: handleVolumeChange,
     onOpenWheelModal: handleOpenWheelModal,
     onCloseWheelModal: handleCloseWheelModal,
     onBindWheelControl: handleBindWheelControl,
@@ -324,7 +355,7 @@ function init() {
   hud.setCameraDisplay(sceneMgr.getCameraMode());
   hud.setGyroDisplay(false, '');
   hud.setGamepadDisplay(input.getGamepadStatus());
-  hud.setMuteDisplay(false);
+  hud.setVolumeDisplay(audio.getVolume(), audio.isMuted());
   hud.showMenu(bestScore);
 
   let lastTime = performance.now();

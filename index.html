@@ -93,9 +93,13 @@
           <span class="pill-label">WHEEL</span>
           <span id="wheel-state" class="pill-state">SETUP</span>
         </button>
-        <button id="btn-mute" class="hud-pill icon-pill" type="button" aria-pressed="false" aria-label="Toggle Sound" title="Toggle Audio (M)">
-          <span id="mute-state">SFX</span>
-        </button>
+        <div id="hud-volume-wrap" class="hud-volume-pill" title="Game Volume (M to Mute)">
+          <button id="btn-mute" class="vol-mute-btn" type="button" aria-pressed="false" aria-label="Toggle Sound">
+            <span id="mute-state">SFX</span>
+          </button>
+          <input id="hud-volume" class="vol-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Game Volume" />
+          <span id="hud-volume-val" class="vol-val tabular">50%</span>
+        </div>
       </div>
     </header>
 
@@ -213,6 +217,13 @@
         <div class="meta-chip">
           <span class="meta-k">STEERING</span>
           <span id="start-steer-mode" class="meta-v">TOUCH + KEYS</span>
+        </div>
+        <div class="meta-chip meta-volume">
+          <div class="meta-vol-head">
+            <span class="meta-k">VOLUME</span>
+            <span id="start-volume-val" class="meta-vol-pct tabular">50%</span>
+          </div>
+          <input id="start-volume" class="vol-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Game Volume" />
         </div>
       </div>
 
