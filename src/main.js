@@ -7,11 +7,15 @@ import { createHUD } from './hud.js';
 
 const BEST_SCORE_KEY = 'redline_best_score_v1';
 const CAR_CHOICE_KEY = 'redline_selected_car_v1';
+const ELANTRA_ACCESS_CODE = '9090';
 
 function loadSelectedCar() {
   try {
     const saved = window.localStorage.getItem(CAR_CHOICE_KEY);
-    return saved && CAR_PRESETS[saved] ? saved : 'gt3rs';
+    if (saved && CAR_PRESETS[saved] && !CAR_PRESETS[saved].lockedByCode) {
+      return saved;
+    }
+    return 'gt3rs';
   } catch {
     return 'gt3rs';
   }
@@ -19,6 +23,7 @@ function loadSelectedCar() {
 
 function saveSelectedCar(carId) {
   try {
+    if (CAR_PRESETS[carId] && CAR_PRESETS[carId].lockedByCode) return;
     window.localStorage.setItem(CAR_CHOICE_KEY, carId);
   } catch {
     // Ignore storage restrictions
@@ -82,6 +87,7 @@ function init() {
   sceneMgr.setCar(initialCarId);
 
   let mode = 'menu'; // 'menu' | 'playing' | 'crashed'
+  let elantraUnlocked = false;
   let score = 0;
   let bestScore = loadBestScore();
   let isNewBest = false;
@@ -114,8 +120,18 @@ function init() {
     hud.showPlaying(bestScore);
   }
 
+  function isCarUnlocked(carId) {
+    const preset = CAR_PRESETS[carId];
+    if (!preset) return false;
+    return !preset.lockedByCode || elantraUnlocked;
+  }
+
   function handleSelectCar(carId) {
     audio.unlock();
+    if (!isCarUnlocked(carId)) {
+      hud.setPinModalOpen(true);
+      return;
+    }
     const preset = physics.setCar(carId);
     sceneMgr.setCar(preset.id);
     audio.setCar(preset.id);
@@ -123,13 +139,32 @@ function init() {
     saveSelectedCar(preset.id);
   }
 
+  function handleSubmitPinCode(code) {
+    audio.unlock();
+    if (code === ELANTRA_ACCESS_CODE) {
+      elantraUnlocked = true;
+      hud.setElantraUnlocked(true);
+      handleSelectCar('elantra');
+      return true;
+    }
+    return false;
+  }
+
+  function handleClosePinModal() {
+    hud.setPinModalOpen(false);
+  }
+
   function handleCycleCar() {
-    const currIdx = CAR_IDS.indexOf(physics.state.carId);
-    const nextId = CAR_IDS[(currIdx + 1) % CAR_IDS.length];
+    if (hud.isPinModalOpen()) return;
+    const unlockedIds = CAR_IDS.filter((id) => isCarUnlocked(id));
+    if (unlockedIds.length <= 1) return;
+    const currIdx = unlockedIds.indexOf(physics.state.carId);
+    const nextId = unlockedIds[(currIdx + 1) % unlockedIds.length];
     handleSelectCar(nextId);
   }
 
   function handleToggleTCS() {
+    if (hud.isPinModalOpen()) return;
     audio.unlock();
     const next = !physics.state.tcsEnabled;
     physics.setTCS(next);
@@ -137,36 +172,40 @@ function init() {
   }
 
   function handleTogglePDK() {
+    if (hud.isPinModalOpen()) return;
     audio.unlock();
     const isManual = physics.togglePDKMode();
     hud.setPDKDisplay(isManual);
   }
 
   function handleShiftUp() {
-    if (mode !== 'playing' || hud.isWheelModalOpen()) return;
+    if (mode !== 'playing' || hud.isWheelModalOpen() || hud.isPinModalOpen()) return;
     audio.unlock();
     physics.requestShiftUp();
   }
 
   function handleShiftDown() {
-    if (mode !== 'playing' || hud.isWheelModalOpen()) return;
+    if (mode !== 'playing' || hud.isWheelModalOpen() || hud.isPinModalOpen()) return;
     audio.unlock();
     physics.requestShiftDown();
   }
 
   function handleCycleCamera() {
+    if (hud.isPinModalOpen()) return;
     audio.unlock();
     const label = sceneMgr.cycleCameraMode();
     hud.setCameraDisplay(label);
   }
 
   function handleCycleBeams() {
+    if (hud.isPinModalOpen()) return;
     audio.unlock();
     const beamMode = sceneMgr.cycleBeamMode();
     hud.setBeamDisplay(beamMode);
   }
 
   function handleToggleMute() {
+    if (hud.isPinModalOpen()) return;
     audio.unlock();
     const muted = audio.toggleMute();
     hud.setMuteDisplay(muted);
@@ -221,7 +260,7 @@ function init() {
   }
 
   function handleRestartOrStartKey() {
-    if (hud.isWheelModalOpen()) return;
+    if (hud.isWheelModalOpen() || hud.isPinModalOpen()) return;
     if (mode === 'menu' || (mode === 'crashed' && crashOverlayShown)) {
       startNewRun();
     }
@@ -259,6 +298,8 @@ function init() {
     onBindWheelControl: handleBindWheelControl,
     onUpdateWheelSettings: handleUpdateWheelSettings,
     onResetWheelConfig: handleResetWheelConfig,
+    onSubmitPinCode: handleSubmitPinCode,
+    onClosePinModal: handleClosePinModal,
   });
 
   window.addEventListener('keydown', (e) => {
@@ -276,6 +317,7 @@ function init() {
   physics.resetForMenu();
   traffic.reset(true);
   hud.setCarDisplay(physics.getCarPreset());
+  hud.setElantraUnlocked(elantraUnlocked);
   hud.setBeamDisplay(sceneMgr.getBeamMode());
   hud.setTCSDisplay(physics.state.tcsEnabled);
   hud.setPDKDisplay(physics.state.pdkManual);
@@ -342,9 +384,11 @@ function init() {
 
       if (pState.justShifted) {
         audio.playPDKUpshift(pState.rpm);
-        // Visceral shift jolt: brutal ISR slam on SVJ, crisp dogbox snap on M3 GTR
+        // Visceral shift jolt: brutal ISR slam on SVJ, crisp punch on Elantra MD & M3 GTR
         if (pState.carId === 'svj') {
           sceneMgr.addCameraShake(0.11);
+        } else if (pState.carId === 'elantra') {
+          sceneMgr.addCameraShake(0.085);
         } else if (pState.carId === 'm3gtr') {
           sceneMgr.addCameraShake(0.06);
         }

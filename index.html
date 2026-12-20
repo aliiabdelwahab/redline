@@ -193,6 +193,16 @@
             <span class="car-card-spec">4.0L P60B40 V8 &bull; 6-SEQ STRAIGHT-CUT WHINE</span>
           </span>
         </button>
+        <button id="car-opt-elantra" class="car-card car-elantra locked" type="button" data-car="elantra" aria-pressed="false">
+          <span class="car-swatch swatch-elantra"></span>
+          <span class="car-card-body">
+            <span class="car-card-name">
+              ELANTRA MD 2016
+              <span id="elantra-lock-tag" class="lock-tag">LOCKED</span>
+            </span>
+            <span id="elantra-card-spec" class="car-card-spec">4-DIGIT CODE REQUIRED &bull; 400 KM/H</span>
+          </span>
+        </button>
       </div>
 
       <div class="start-meta">
@@ -383,6 +393,42 @@
       <div class="wheel-footer-actions">
         <button id="btn-wheel-invert" class="btn-secondary btn-compact" type="button">INVERT STEER: OFF</button>
         <button id="btn-wheel-reset" class="btn-secondary btn-compact" type="button">RESET DEFAULTS</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4-Digit Access Code Modal for Secret Car -->
+  <section id="overlay-pin" class="overlay" aria-label="Enter 4-Digit Access Code" aria-hidden="true">
+    <div class="panel pin-panel">
+      <div class="brand-badge">RESTRICTED GARAGE // ACCESS CODE</div>
+      <h2 class="pin-title">ELANTRA MD 2016</h2>
+      <p class="pin-sub">Enter the 4-digit code to unlock this 400 KM/H sleeper</p>
+
+      <div id="pin-slots" class="pin-slots" aria-label="4-digit code">
+        <div class="pin-slot" data-pin-slot="0"></div>
+        <div class="pin-slot" data-pin-slot="1"></div>
+        <div class="pin-slot" data-pin-slot="2"></div>
+        <div class="pin-slot" data-pin-slot="3"></div>
+      </div>
+      <div id="pin-feedback" class="pin-feedback" aria-live="polite"></div>
+
+      <div class="pin-keypad" role="group" aria-label="Numeric Keypad">
+        <button class="pin-key" type="button" data-pin-key="1">1</button>
+        <button class="pin-key" type="button" data-pin-key="2">2</button>
+        <button class="pin-key" type="button" data-pin-key="3">3</button>
+        <button class="pin-key" type="button" data-pin-key="4">4</button>
+        <button class="pin-key" type="button" data-pin-key="5">5</button>
+        <button class="pin-key" type="button" data-pin-key="6">6</button>
+        <button class="pin-key" type="button" data-pin-key="7">7</button>
+        <button class="pin-key" type="button" data-pin-key="8">8</button>
+        <button class="pin-key" type="button" data-pin-key="9">9</button>
+        <button class="pin-key pin-key-fn" type="button" data-pin-action="clear">CLR</button>
+        <button class="pin-key" type="button" data-pin-key="0">0</button>
+        <button class="pin-key pin-key-fn" type="button" data-pin-action="back">&larr;</button>
+      </div>
+
+      <div class="pin-actions">
+        <button id="btn-pin-cancel" class="btn-secondary btn-compact" type="button">CANCEL</button>
       </div>
     </div>
   </section>

@@ -28,12 +28,15 @@ export function createHUD(callbacks) {
     onBindWheelControl,
     onUpdateWheelSettings,
     onResetWheelConfig,
+    onSubmitPinCode,
+    onClosePinModal,
   } = callbacks;
 
   const hudEl = document.getElementById('hud');
   const overlayStart = document.getElementById('overlay-start');
   const overlayCrash = document.getElementById('overlay-crash');
   const overlayWheel = document.getElementById('overlay-wheel');
+  const overlayPin = document.getElementById('overlay-pin');
   const fxFlash = document.getElementById('fx-flash');
   const fxVignette = document.getElementById('fx-vignette');
 
@@ -82,6 +85,15 @@ export function createHUD(callbacks) {
 
   const startBrandBadge = document.getElementById('start-brand-badge');
   const carCards = overlayStart ? overlayStart.querySelectorAll('[data-car]') : [];
+  const elantraCard = document.getElementById('car-opt-elantra');
+  const elantraLockTag = document.getElementById('elantra-lock-tag');
+  const elantraCardSpec = document.getElementById('elantra-card-spec');
+  const pinSlotsWrap = document.getElementById('pin-slots');
+  const pinSlots = overlayPin ? overlayPin.querySelectorAll('[data-pin-slot]') : [];
+  const pinFeedbackEl = document.getElementById('pin-feedback');
+  const pinKeyButtons = overlayPin ? overlayPin.querySelectorAll('[data-pin-key]') : [];
+  const pinActionButtons = overlayPin ? overlayPin.querySelectorAll('[data-pin-action]') : [];
+  const btnPinCancel = document.getElementById('btn-pin-cancel');
   const startBestEl = document.getElementById('start-best');
   const startSteerModeEl = document.getElementById('start-steer-mode');
   const btnStartDrive = document.getElementById('btn-start-drive');
@@ -146,6 +158,10 @@ export function createHUD(callbacks) {
   let toastTimer = 0;
   let flashTimer = 0;
   let wheelModalOpen = false;
+  let pinModalOpen = false;
+  let pinDigits = '';
+  let pinBusy = false;
+  let pinTimer = null;
   let cachedGyroEnabled = false;
   let cachedGamepadConnected = false;
   let cachedGamepadIsWheel = false;
@@ -210,6 +226,136 @@ export function createHUD(callbacks) {
     });
   }
 
+  // ---- 4-Digit PIN Modal Logic ----
+  function renderPinSlots(stateClass = '') {
+    for (let i = 0; i < pinSlots.length; i++) {
+      const slot = pinSlots[i];
+      const ch = pinDigits[i] || '';
+      slot.textContent = ch;
+      slot.classList.toggle('filled', Boolean(ch) && !stateClass);
+      slot.classList.toggle('error', stateClass === 'error');
+      slot.classList.toggle('success', stateClass === 'success');
+    }
+  }
+
+  function clearPinFeedback() {
+    if (pinFeedbackEl) {
+      pinFeedbackEl.textContent = '';
+      pinFeedbackEl.classList.remove('error', 'success');
+    }
+    if (pinSlotsWrap) pinSlotsWrap.classList.remove('shake');
+  }
+
+  function handlePinDigit(digit) {
+    if (!pinModalOpen || pinBusy || pinDigits.length >= 4) return;
+    clearPinFeedback();
+    pinDigits += digit;
+    renderPinSlots();
+
+    if (pinDigits.length === 4) {
+      pinBusy = true;
+      const attempt = pinDigits;
+      if (pinTimer) clearTimeout(pinTimer);
+      pinTimer = setTimeout(() => {
+        const ok = onSubmitPinCode ? Boolean(onSubmitPinCode(attempt)) : false;
+        if (ok) {
+          renderPinSlots('success');
+          if (pinFeedbackEl) {
+            pinFeedbackEl.textContent = 'ACCESS GRANTED — ELANTRA MD UNLOCKED!';
+            pinFeedbackEl.classList.remove('error');
+            pinFeedbackEl.classList.add('success');
+          }
+          pinTimer = setTimeout(() => {
+            pinBusy = false;
+            setPinModalOpen(false);
+          }, 420);
+        } else {
+          renderPinSlots('error');
+          if (pinSlotsWrap) {
+            pinSlotsWrap.classList.remove('shake');
+            void pinSlotsWrap.offsetWidth;
+            pinSlotsWrap.classList.add('shake');
+          }
+          if (pinFeedbackEl) {
+            pinFeedbackEl.textContent = 'INVALID CODE — TRY AGAIN';
+            pinFeedbackEl.classList.remove('success');
+            pinFeedbackEl.classList.add('error');
+          }
+          pinTimer = setTimeout(() => {
+            pinDigits = '';
+            pinBusy = false;
+            renderPinSlots();
+          }, 520);
+        }
+      }, 90);
+    }
+  }
+
+  function handlePinBackspace() {
+    if (!pinModalOpen || pinBusy || pinDigits.length === 0) return;
+    clearPinFeedback();
+    pinDigits = pinDigits.slice(0, -1);
+    renderPinSlots();
+  }
+
+  function handlePinClear() {
+    if (!pinModalOpen || pinBusy) return;
+    clearPinFeedback();
+    pinDigits = '';
+    renderPinSlots();
+  }
+
+  for (let i = 0; i < pinKeyButtons.length; i++) {
+    const btn = pinKeyButtons[i];
+    btn.addEventListener('click', () => {
+      const digit = btn.getAttribute('data-pin-key');
+      if (digit) handlePinDigit(digit);
+    });
+  }
+
+  for (let i = 0; i < pinActionButtons.length; i++) {
+    const btn = pinActionButtons[i];
+    btn.addEventListener('click', () => {
+      const act = btn.getAttribute('data-pin-action');
+      if (act === 'clear') handlePinClear();
+      else if (act === 'back') handlePinBackspace();
+    });
+  }
+
+  if (btnPinCancel) {
+    btnPinCancel.addEventListener('click', () => {
+      if (onClosePinModal) onClosePinModal();
+      else setPinModalOpen(false);
+    });
+  }
+
+  if (overlayPin) {
+    overlayPin.addEventListener('click', (e) => {
+      if (e.target === overlayPin) {
+        if (onClosePinModal) onClosePinModal();
+        else setPinModalOpen(false);
+      }
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (!pinModalOpen) return;
+    if (e.key >= '0' && e.key <= '9') {
+      e.preventDefault();
+      handlePinDigit(e.key);
+    } else if (e.code === 'Backspace') {
+      e.preventDefault();
+      handlePinBackspace();
+    } else if (e.code === 'Delete') {
+      e.preventDefault();
+      handlePinClear();
+    } else if (e.code === 'Escape') {
+      e.preventDefault();
+      if (onClosePinModal) onClosePinModal();
+      else setPinModalOpen(false);
+    }
+  });
+
   function syncSteerModeChip() {
     if (!startSteerModeEl) return;
     if (cachedGamepadConnected) {
@@ -263,6 +409,40 @@ export function createHUD(callbacks) {
 
   function isWheelModalOpen() {
     return wheelModalOpen;
+  }
+
+  function setPinModalOpen(open) {
+    pinModalOpen = Boolean(open);
+    if (pinTimer) {
+      clearTimeout(pinTimer);
+      pinTimer = null;
+    }
+    pinDigits = '';
+    pinBusy = false;
+    clearPinFeedback();
+    renderPinSlots();
+    if (overlayPin) {
+      overlayPin.classList.toggle('visible', pinModalOpen);
+      overlayPin.setAttribute('aria-hidden', String(!pinModalOpen));
+    }
+  }
+
+  function isPinModalOpen() {
+    return pinModalOpen;
+  }
+
+  function setElantraUnlocked(unlocked) {
+    if (elantraCard) {
+      elantraCard.classList.toggle('locked', !unlocked);
+    }
+    if (elantraLockTag) {
+      elantraLockTag.classList.toggle('hidden', Boolean(unlocked));
+    }
+    if (elantraCardSpec) {
+      elantraCardSpec.textContent = unlocked
+        ? 'BUILT TURBO • 6-DCT • 400 KM/H'
+        : '4-DIGIT CODE REQUIRED • 400 KM/H';
+    }
   }
 
   function setGamepadDisplay(info) {
@@ -379,16 +559,19 @@ export function createHUD(callbacks) {
     if (!preset) return;
     const isSVJ = preset.id === 'svj';
     const isM3 = preset.id === 'm3gtr';
+    const isElantra = preset.id === 'elantra';
     if (carState) carState.textContent = preset.shortName;
     if (btnCar) {
       btnCar.classList.toggle('car-svj-pill', isSVJ);
       btnCar.classList.toggle('car-m3-pill', isM3);
+      btnCar.classList.toggle('car-elantra-pill', isElantra);
     }
     if (startBrandBadge) startBrandBadge.textContent = preset.badge;
     if (tachBadgeEl) {
       tachBadgeEl.textContent = preset.tachBadge;
       tachBadgeEl.classList.toggle('svj-accent', isSVJ);
       tachBadgeEl.classList.toggle('m3-accent', isM3);
+      tachBadgeEl.classList.toggle('elantra-accent', isElantra);
     }
     if (gearLabelEl) gearLabelEl.textContent = preset.transLabel;
     if (pdkLabel) pdkLabel.textContent = preset.transLabel;
@@ -596,6 +779,9 @@ export function createHUD(callbacks) {
     showCrashSummary,
     setWheelModalOpen,
     isWheelModalOpen,
+    setPinModalOpen,
+    isPinModalOpen,
+    setElantraUnlocked,
     setGamepadDisplay,
     syncWheelConfigUI,
     updateWheelMonitor,

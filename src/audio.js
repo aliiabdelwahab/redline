@@ -1,14 +1,18 @@
-// 3-Car Procedural Motorsport Web Audio Engine:
-// 1. 'gt3rs' — 992 Porsche 911 GT3 RS 4.0L Flat-Six (9,000 RPM) + 7-Speed PDK
-// 2. 'svj'   — Lamborghini Aventador SVJ 6.5L V12 w/ Gintani F1 Exhaust (8,700 RPM) + 7-Speed ISR
-// 3. 'm3gtr' — BMW M3 GTR (E46) P60B40 4.0L V8 (8,250 RPM) + 6-Speed Straight-Cut Sequential Dogbox
+// 4-Car Procedural Motorsport Web Audio Engine:
+// 1. 'gt3rs'   — 992 Porsche 911 GT3 RS 4.0L Flat-Six (9,000 RPM) + 7-Speed PDK
+// 2. 'svj'     — Lamborghini Aventador SVJ 6.5L V12 w/ Gintani F1 Exhaust (8,700 RPM) + 7-Speed ISR
+// 3. 'm3gtr'   — BMW M3 GTR (E46) P60B40 4.0L V8 (8,250 RPM) + 6-Speed Straight-Cut Sequential Dogbox
+// 4. 'elantra' — Hyundai Elantra MD 2016 Built 400 KM/H Turbo Sleeper (8,500 RPM) + Turbo Spool & Flutter
 // Features FM combustion roughness, concrete highway slapback reflections, and zero per-frame allocations.
 
 export function createAudio(initialCarId = 'gt3rs') {
   let ctx = null;
   let unlocked = false;
   let muted = false;
-  let carId = initialCarId === 'svj' || initialCarId === 'm3gtr' ? initialCarId : 'gt3rs';
+  let carId =
+    initialCarId === 'svj' || initialCarId === 'm3gtr' || initialCarId === 'elantra'
+      ? initialCarId
+      : 'gt3rs';
 
   // Persistent master & acoustic reflection nodes
   const MASTER_VOLUME = 0.52;
@@ -23,13 +27,15 @@ export function createAudio(initialCarId = 'gt3rs') {
   let formantMid = null;
   let formantHigh = null;
 
-  // Custom PeriodicWaves for all 3 engines
+  // Custom PeriodicWaves for all 4 engines
   let gt3BoxerWave = null;
   let gt3ScreamWave = null;
   let svjV12BodyWave = null;
   let svjGintaniWave = null;
   let m3V8BodyWave = null;
   let m3V8ScreamWave = null;
+  let elantraBodyWave = null;
+  let elantraTurboWave = null;
 
   // Phase-locked oscillators + FM combustion roughness modulator
   let oscBankL = null;
@@ -174,6 +180,34 @@ export function createAudio(initialCarId = 'gt3rs') {
     return audioCtx.createPeriodicWave(real, imag, { disableNormalization: false });
   }
 
+  // ---- 4. Hyundai Elantra MD 2016 Built 400 KM/H Turbo-4 Sleeper Wavetables (base = 1.0x crank) ----
+  function createElantraBodyWave(audioCtx) {
+    const real = new Float32Array(16);
+    const imag = new Float32Array(16);
+    imag[1] = 0.26; // built cam chop
+    imag[2] = 1.0;  // 2.0x primary 4-cyl firing punch
+    imag[3] = 0.28; // sporty turbo downpipe rasp
+    imag[4] = 0.84; // 4.0x muscular exhaust note
+    imag[6] = 0.52; // 6.0x titanium straight-pipe bite
+    imag[8] = 0.34;
+    real[2] = 0.2;
+    real[4] = -0.18;
+    return audioCtx.createPeriodicWave(real, imag, { disableNormalization: false });
+  }
+
+  function createElantraTurboWave(audioCtx) {
+    const real = new Float32Array(16);
+    const imag = new Float32Array(16);
+    imag[2] = 0.72;
+    imag[4] = 1.0;  // screaming high-boost 4-cyl core
+    imag[6] = 0.74; // aggressive 35+ PSI straight-pipe howl
+    imag[8] = 0.56;
+    imag[10] = 0.28;
+    real[4] = 0.22;
+    real[6] = -0.24;
+    return audioCtx.createPeriodicWave(real, imag, { disableNormalization: false });
+  }
+
   function makeAsymmetricExhaustCurve() {
     const samples = 512;
     const curve = new Float32Array(samples);
@@ -214,6 +248,10 @@ export function createAudio(initialCarId = 'gt3rs') {
       oscBankL.setPeriodicWave(m3V8BodyWave);
       oscBankR.setPeriodicWave(m3V8BodyWave);
       oscHighOrder.setPeriodicWave(m3V8ScreamWave);
+    } else if (carId === 'elantra' && elantraBodyWave && elantraTurboWave) {
+      oscBankL.setPeriodicWave(elantraBodyWave);
+      oscBankR.setPeriodicWave(elantraBodyWave);
+      oscHighOrder.setPeriodicWave(elantraTurboWave);
     } else if (gt3BoxerWave && gt3ScreamWave) {
       oscBankL.setPeriodicWave(gt3BoxerWave);
       oscBankR.setPeriodicWave(gt3BoxerWave);
@@ -222,7 +260,12 @@ export function createAudio(initialCarId = 'gt3rs') {
   }
 
   function setCar(nextCarId) {
-    if (nextCarId === 'svj' || nextCarId === 'm3gtr' || nextCarId === 'gt3rs') {
+    if (
+      nextCarId === 'svj' ||
+      nextCarId === 'm3gtr' ||
+      nextCarId === 'elantra' ||
+      nextCarId === 'gt3rs'
+    ) {
       carId = nextCarId;
       applyCarWaves();
     }
@@ -337,7 +380,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     cutGain.connect(engineBusGain);
     engineBusGain.connect(sfxBus);
 
-    // Build custom PeriodicWaves for ALL 3 engines
+    // Build custom PeriodicWaves for ALL 4 engines
     if (typeof ctx.createPeriodicWave === 'function') {
       gt3BoxerWave = createBoxerBodyWave(ctx);
       gt3ScreamWave = createGT3ScreamWave(ctx);
@@ -345,6 +388,8 @@ export function createAudio(initialCarId = 'gt3rs') {
       svjGintaniWave = createSVJGintaniWave(ctx);
       m3V8BodyWave = createM3V8BodyWave(ctx);
       m3V8ScreamWave = createM3V8ScreamWave(ctx);
+      elantraBodyWave = createElantraBodyWave(ctx);
+      elantraTurboWave = createElantraTurboWave(ctx);
     }
 
     oscBankL = ctx.createOscillator();
@@ -676,6 +721,59 @@ export function createAudio(initialCarId = 'gt3rs') {
 
       const targetEngGain = physicsState.crashed ? 0.03 : (0.15 + load * 0.18 + rpmNorm * 0.13 + v8Snarl * 0.07) * modeScale;
       engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.025);
+    } else if (carId === 'elantra') {
+      // ==== HYUNDAI ELANTRA MD 2016 — 400 KM/H BUILT TURBO SLEEPER ====
+      const fBase = fCrank * 1.0;
+      const f2nd = fCrank * 2.0;
+
+      oscBankL.frequency.setTargetAtTime(fBase, now, 0.014);
+      oscBankR.frequency.setTargetAtTime(fBase * 1.005, now, 0.014);
+      oscHighOrder.frequency.setTargetAtTime(fBase * 0.999, now, 0.014);
+      oscSubPulse.frequency.setTargetAtTime(f2nd, now, 0.016);
+      oscPulseLfo.frequency.setTargetAtTime(Math.min(340, f2nd * 1.1), now, 0.016);
+
+      fmFilter.frequency.setTargetAtTime(65 + rpmNorm * 150, now, 0.03);
+      fmRoughnessGain.gain.setTargetAtTime(fBase * (0.045 + load * 0.04), now, 0.025);
+
+      const boostZone = Math.max(0, Math.min(1, (rpmVal - 3000) / 3400));
+      gainBankL.gain.setTargetAtTime(0.56 - boostZone * 0.12, now, 0.025);
+      gainBankR.gain.setTargetAtTime(0.48, now, 0.025);
+      gainHighOrder.gain.setTargetAtTime(0.14 + boostZone * (0.56 + load * 0.28), now, 0.02);
+      gainSubPulse.gain.setTargetAtTime(0.48 - boostZone * 0.16, now, 0.03);
+
+      formantLow.frequency.setTargetAtTime(220 + rpmNorm * 130, now, 0.03);
+      formantLow.gain.setTargetAtTime(5.6, now, 0.03);
+      formantMid.frequency.setTargetAtTime(600 + rpmNorm * 420, now, 0.03);
+      formantMid.gain.setTargetAtTime(6.2 + boostZone * 2.0, now, 0.03);
+      formantHigh.frequency.setTargetAtTime(1350 + rpmNorm * 720, now, 0.03);
+      formantHigh.gain.setTargetAtTime(4.2 + boostZone * 3.8, now, 0.03);
+
+      engineLowpass.frequency.setTargetAtTime(520 + rpmNorm * 2100 + load * 1500 + boostZone * 1100, now, 0.02);
+      airRolloff.frequency.setTargetAtTime(2700 + rpmNorm * 950, now, 0.03);
+
+      pulseFilter.frequency.setTargetAtTime(460 + rpmNorm * 1100 + load * 480, now, 0.02);
+      const pulseAmt = physicsState.crashed ? 0 : (0.05 + load * 0.13 + boostZone * 0.09 + blipBoost * 0.15) * modeScale;
+      pulseGain.gain.setTargetAtTime(pulseAmt, now, 0.02);
+      pulseModDepth.gain.setTargetAtTime(pulseAmt * 0.85, now, 0.02);
+
+      // High-flow open-cone turbo intake suction
+      itbFilter.frequency.setTargetAtTime(820 + rpmNorm * 1850 + load * 620, now, 0.02);
+      const itbLevel = physicsState.crashed ? 0 : (load * (0.075 + rpmNorm * 0.15 + boostZone * 0.08) + blipBoost * 0.18) * modeScale;
+      itbGain.gain.setTargetAtTime(itbLevel, now, 0.018);
+
+      // === BIG-TURBO SPOOL WHISTLE (Garrett GTX 35+ PSI Spool!) ===
+      const boostAmount = Math.max(0, Math.min(1, load * (0.28 + rpmNorm * 0.92)));
+      const turboFreq = 1280 + rpmNorm * 1650 + boostAmount * 980;
+      oscTransaxle.frequency.setTargetAtTime(turboFreq, now, 0.03);
+      oscGearHarm.frequency.setTargetAtTime(turboFreq * 1.498, now, 0.03);
+      transaxleFilter.frequency.setTargetAtTime(Math.min(4400, turboFreq * 1.15), now, 0.03);
+
+      const turboGain = !physicsState.crashed ? boostAmount * (0.048 + boostZone * 0.045) * modeScale : 0;
+      gainTransaxle.gain.setTargetAtTime(turboGain, now, 0.035);
+      gainGearHarm.gain.setTargetAtTime(turboGain * 0.36, now, 0.035);
+
+      const targetEngGain = physicsState.crashed ? 0.03 : (0.16 + load * 0.19 + rpmNorm * 0.14 + boostZone * 0.08) * modeScale;
+      engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.024);
     } else {
       // ==== PORSCHE 911 GT3 RS 4.0L FLAT-SIX (9,000 RPM) ====
       const fBase = fCrank * 1.5;
@@ -863,6 +961,50 @@ export function createAudio(initialCarId = 'gt3rs') {
       return;
     }
 
+    if (carId === 'elantra') {
+      // 44ms built 6-DCT turbo upshift: sharp fuel-cut pop + crisp blow-off valve chirp!
+      shiftCutUntil = now + 0.056;
+      cutGain.gain.cancelScheduledValues(now);
+      cutGain.gain.setValueAtTime(cutGain.gain.value, now);
+      cutGain.gain.linearRampToValueAtTime(0.06, now + 0.004);
+      cutGain.gain.setValueAtTime(0.06, now + 0.038);
+      cutGain.gain.linearRampToValueAtTime(1.0, now + 0.052);
+
+      // Turbo downpipe exhaust bark
+      const popSrc = ctx.createBufferSource();
+      popSrc.buffer = noiseBuffer;
+      const popFilt = ctx.createBiquadFilter();
+      popFilt.type = 'bandpass';
+      popFilt.frequency.setValueAtTime(480 + rpmNorm * 220, now);
+      popFilt.frequency.exponentialRampToValueAtTime(150, now + 0.075);
+      popFilt.Q.value = 2.6;
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0.36, now);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      popSrc.connect(popFilt);
+      popFilt.connect(pg);
+      pg.connect(sfxBus);
+      popSrc.start(now, Math.random() * 1.1, 0.095);
+
+      // Crisp blow-off valve "TSSSH!" release
+      const bovSrc = ctx.createBufferSource();
+      bovSrc.buffer = noiseBuffer;
+      const bovFilt = ctx.createBiquadFilter();
+      bovFilt.type = 'bandpass';
+      bovFilt.frequency.setValueAtTime(3400, now + 0.006);
+      bovFilt.frequency.exponentialRampToValueAtTime(1450, now + 0.095);
+      bovFilt.Q.value = 4.2;
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(0.01, now + 0.006);
+      bg.gain.linearRampToValueAtTime(0.24, now + 0.018);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      bovSrc.connect(bovFilt);
+      bovFilt.connect(bg);
+      bg.connect(mixBus);
+      bovSrc.start(now + 0.006, Math.random() * 1.1, 0.12);
+      return;
+    }
+
     // 42ms Porsche 911 GT3 RS PDK dual-clutch spark-cut "BRAP-CRACK!"
     shiftCutUntil = now + 0.064;
     cutGain.gain.cancelScheduledValues(now);
@@ -968,6 +1110,49 @@ export function createAudio(initialCarId = 'gt3rs') {
       const vols = [0.58, 0.48, 0.66, 0.42];
       for (let i = 0; i < offsets.length; i++) {
         triggerGintaniBang(now + offsets[i] + Math.random() * 0.018, vols[i]);
+      }
+      return;
+    }
+
+    if (carId === 'elantra') {
+      // Iconic big-turbo compressor surge flutter ("STU-TU-TU-TU!") + exhaust crackle!
+      const flutterOffsets = [0.015, 0.075, 0.145, 0.225];
+      const flutterFreqs = [2950, 2400, 1880, 1420];
+      const flutterVols = [0.26, 0.22, 0.17, 0.12];
+      for (let i = 0; i < flutterOffsets.length; i++) {
+        const t = now + flutterOffsets[i];
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer;
+        const filt = ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(flutterFreqs[i], t);
+        filt.frequency.exponentialRampToValueAtTime(flutterFreqs[i] * 0.62, t + 0.055);
+        filt.Q.value = 5.4;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.008, t);
+        g.gain.linearRampToValueAtTime(flutterVols[i], t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.062);
+        src.connect(filt);
+        filt.connect(g);
+        g.connect(mixBus);
+        src.start(t, Math.random() * 1.1, 0.068);
+      }
+      // Two subtle downpipe overrun pops underneath
+      for (let j = 0; j < 2; j++) {
+        const tp = now + 0.05 + j * 0.095;
+        const pSrc = ctx.createBufferSource();
+        pSrc.buffer = noiseBuffer;
+        const pFilt = ctx.createBiquadFilter();
+        pFilt.type = 'bandpass';
+        pFilt.frequency.setValueAtTime(720 + Math.random() * 340, tp);
+        pFilt.Q.value = 3.0;
+        const pg = ctx.createGain();
+        pg.gain.setValueAtTime(0.2 - j * 0.05, tp);
+        pg.gain.exponentialRampToValueAtTime(0.001, tp + 0.055);
+        pSrc.connect(pFilt);
+        pFilt.connect(pg);
+        pg.connect(sfxBus);
+        pSrc.start(tp, Math.random() * 1.1, 0.06);
       }
       return;
     }

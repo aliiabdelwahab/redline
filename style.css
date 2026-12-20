@@ -364,12 +364,25 @@ body {
   color: #6ab4ff;
 }
 
+.hud-pill.car-elantra-pill {
+  border-color: rgba(212, 160, 112, 0.72);
+  background: rgba(46, 33, 22, 0.82);
+}
+
+.hud-pill.car-elantra-pill .pill-state {
+  color: #f0c292;
+}
+
 .tach-badge.svj-accent {
   color: #ffd046;
 }
 
 .tach-badge.m3-accent {
   color: #6ab4ff;
+}
+
+.tach-badge.elantra-accent {
+  color: #f0c292;
 }
 
 .beam-dot {
@@ -879,7 +892,7 @@ body {
 /* Garage Car Selector */
 .garage-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin-top: 12px;
 }
@@ -922,6 +935,41 @@ body {
   box-shadow: 0 0 22px rgba(34, 128, 255, 0.3);
 }
 
+.car-card.selected.car-elantra {
+  border-color: rgba(214, 162, 114, 0.88);
+  background: rgba(128, 92, 62, 0.24);
+  box-shadow: 0 0 22px rgba(214, 162, 114, 0.28);
+}
+
+.car-card.locked {
+  border-style: dashed;
+  border-color: rgba(214, 162, 114, 0.44);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.car-card.locked:hover {
+  border-color: rgba(214, 162, 114, 0.8);
+  background: rgba(128, 92, 62, 0.14);
+}
+
+.lock-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  vertical-align: middle;
+  color: #f0c292;
+  background: rgba(214, 162, 114, 0.16);
+  border: 1px solid rgba(214, 162, 114, 0.42);
+}
+
+.lock-tag.hidden {
+  display: none;
+}
+
 .car-swatch {
   width: 9px;
   align-self: stretch;
@@ -942,6 +990,11 @@ body {
 .swatch-m3 {
   background: linear-gradient(180deg, #e2ebf8 0%, #c8d4e6 42%, #1864f5 58%, #0d3db0 100%);
   box-shadow: 0 0 10px rgba(38, 130, 255, 0.65);
+}
+
+.swatch-elantra {
+  background: linear-gradient(180deg, #a68b74 0%, #634f40 52%, #33271f 100%);
+  box-shadow: 0 0 10px rgba(214, 162, 114, 0.58);
 }
 
 .car-card-body {
@@ -1395,7 +1448,181 @@ body {
 }
 
 /* ==================== COMPACT LANDSCAPE MOBILE TUNING ==================== */
+/* ==================== 4-DIGIT PIN UNLOCK MODAL ==================== */
+.pin-panel {
+  width: min(370px, 100%);
+  padding: 20px 22px;
+}
+
+.pin-title {
+  font-size: 24px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  color: #fff;
+  margin-top: 2px;
+}
+
+.pin-sub {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.pin-slots {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.pin-slots.shake {
+  animation: pin-shake 0.36s ease;
+}
+
+@keyframes pin-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+.pin-slot {
+  width: 52px;
+  height: 58px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.pin-slot.filled {
+  border-color: rgba(214, 162, 114, 0.85);
+  background: rgba(128, 92, 62, 0.22);
+  box-shadow: 0 0 16px rgba(214, 162, 114, 0.25);
+}
+
+.pin-slot.error {
+  border-color: var(--crimson);
+  background: rgba(255, 30, 60, 0.2);
+  box-shadow: 0 0 18px rgba(255, 30, 60, 0.4);
+  color: #ff6c80;
+}
+
+.pin-slot.success {
+  border-color: #2ee68b;
+  background: rgba(46, 230, 139, 0.2);
+  box-shadow: 0 0 18px rgba(46, 230, 139, 0.4);
+  color: #6affb5;
+}
+
+.pin-feedback {
+  min-height: 18px;
+  margin-top: 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+}
+
+.pin-feedback.error {
+  color: #ff5c72;
+}
+
+.pin-feedback.success {
+  color: #5ef5a8;
+}
+
+.pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pin-key {
+  appearance: none;
+  height: 46px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.1s ease, border-color 0.1s ease, transform 0.06s ease;
+}
+
+.pin-key:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.pin-key:active {
+  transform: scale(0.95);
+  background: rgba(255, 30, 60, 0.24);
+  border-color: rgba(255, 30, 60, 0.65);
+}
+
+.pin-key-fn {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--text-dim);
+}
+
+.pin-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
 @media (max-height: 460px) {
+  .pin-panel {
+    padding: 12px 16px;
+  }
+
+  .pin-title {
+    font-size: 18px;
+  }
+
+  .pin-sub {
+    display: none;
+  }
+
+  .pin-slots {
+    margin-top: 8px;
+    gap: 8px;
+  }
+
+  .pin-slot {
+    width: 42px;
+    height: 42px;
+    font-size: 20px;
+  }
+
+  .pin-keypad {
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .pin-key {
+    height: 34px;
+    font-size: 15px;
+  }
+
+  .pin-actions {
+    margin-top: 8px;
+  }
+
   .hud {
     padding:
       calc(var(--safe-top) + 6px)

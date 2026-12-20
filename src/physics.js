@@ -110,9 +110,43 @@ export const CAR_PRESETS = Object.freeze({
     launchGear: 2,
     overrunRpmMin: 5200,
   }),
+  elantra: Object.freeze({
+    id: 'elantra',
+    name: 'Hyundai Elantra MD 2016',
+    shortName: 'ELANTRA',
+    badge: 'ELANTRA MD 2016 // 400 KM/H TURBO SLEEPER',
+    tachBadge: 'ELANTRA MD // 6-DCT',
+    transLabel: 'DCT',
+    maxGear: 6,
+    idleRpm: 950,
+    redlineRpm: 8500,
+    upshiftRpmFull: 8420,
+    // 6-speed built turbo sleeper gearing:
+    // 1st: 92 | 2nd: 152 | 3rd: 214 | 4th: 278 | 5th: 340 | 6th: 400 km/h
+    gearTopSpeed: [0, 25.6, 42.2, 59.4, 77.2, 94.4, 111.6],
+    gearAccelMult: [0, 1.74, 1.48, 1.28, 1.12, 0.98, 0.84],
+    baseAccelScale: 17.4,
+    aeroDragCoeff: 0.00066,
+    rollDragBase: 0.68,
+    rollDragSpeed: 0.0095,
+    brakeDecel: 34.0,
+    shiftCutDuration: 0.044, // 44ms crisp dual-clutch snap
+    blipDuration: 0.145,
+    shiftPitchKick: -0.024,
+    steerRateOn: 12.6,
+    steerRateOff: 15.0,
+    lateralMaxOn: 13.6,
+    lateralMaxOff: 15.6,
+    lateralGripOn: 14.8,
+    lateralGripOff: 8.8,
+    launchSpeed: 24.5, // 88 km/h in 2nd
+    launchGear: 2,
+    overrunRpmMin: 4600,
+    lockedByCode: true,
+  }),
 });
 
-export const CAR_IDS = Object.freeze(['gt3rs', 'svj', 'm3gtr']);
+export const CAR_IDS = Object.freeze(['gt3rs', 'svj', 'm3gtr', 'elantra']);
 
 export const IDLE_RPM = CAR_PRESETS.gt3rs.idleRpm;
 export const REDLINE_RPM = CAR_PRESETS.gt3rs.redlineRpm;
@@ -462,7 +496,14 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.onLimiter = shouldBounceLimiter;
     let limiterPowerMult = 1.0;
     if (shouldBounceLimiter) {
-      const limHz = activeCar.id === 'svj' ? 19.5 : activeCar.id === 'm3gtr' ? 16.0 : 17.5;
+      const limHz =
+        activeCar.id === 'svj'
+          ? 19.5
+          : activeCar.id === 'elantra'
+            ? 18.5
+            : activeCar.id === 'm3gtr'
+              ? 16.0
+              : 17.5;
       state.limiterPhase += dt * limHz;
       limiterPowerMult = Math.sin(state.limiterPhase * Math.PI * 2) > 0 ? 0.12 : 0.0;
     } else {
