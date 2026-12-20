@@ -17,7 +17,7 @@ export const CAR_PRESETS = Object.freeze({
     id: 'gt3rs',
     name: 'Porsche 911 GT3 RS',
     shortName: 'GT3 RS',
-    badge: '911 GT3 RS // 7-SPEED PDK • NO HESI',
+    badge: '911 GT3 RS // 4.0L FLAT-6 • 7-SPEED PDK',
     tachBadge: 'GT3 RS // 7-PDK',
     transLabel: 'PDK',
     maxGear: 7,

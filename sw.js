@@ -1,4 +1,4 @@
-const CACHE_NAME = 'redline-v6';
+const CACHE_NAME = 'redline-v8';
 
 const LOCAL_ASSETS = [
   './',
@@ -7,6 +7,7 @@ const LOCAL_ASSETS = [
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/logo.png',
   './src/main.js',
   './src/physics.js',
   './src/scene.js',

@@ -472,7 +472,7 @@ export function createHUD(callbacks) {
 
   function triggerNearMissToast(tier, points, combo, tcsOffBonus) {
     if (!nearMissEl) return;
-    const label = tier === 3 ? 'NO HESI!' : tier === 2 ? 'RAZOR CLOSE' : 'NEAR MISS';
+    const label = tier === 3 ? 'REDLINE!' : tier === 2 ? 'RAZOR CLOSE' : 'NEAR MISS';
     const bonusStr = tcsOffBonus ? ' [RAW]' : '';
     nearMissEl.textContent = `${label}${bonusStr} +${Math.round(points)} (x${combo})`;
     nearMissEl.classList.remove('tier-max', 'tier-high', 'show');

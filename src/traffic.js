@@ -360,7 +360,7 @@ export function createTraffic(threeScene) {
       }
       car.speed += (leadSpeed - car.speed) * Math.min(1, 4 * dt);
 
-      // "No Hesi" Autobahn courtesy: flashing HIGH beams or STROBE makes slower traffic ahead try to yield!
+      // Autobahn courtesy: flashing HIGH beams or STROBE makes slower traffic ahead try to yield!
       if (
         isPlaying &&
         beamsHighOrStrobe &&
@@ -514,7 +514,7 @@ export function createTraffic(threeScene) {
         let tier = 1;
         let basePts = 160;
         if (clearance < 0.45) {
-          tier = 3; // NO HESI!
+          tier = 3; // REDLINE!
           basePts = 520;
         } else if (clearance < 0.9) {
           tier = 2; // RAZOR CLOSE

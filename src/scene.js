@@ -134,13 +134,13 @@ function createHighwaySignTexture() {
   ctx.strokeRect(8, 8, 496, 112);
 
   ctx.fillStyle = '#effff8';
-  ctx.font = 'bold 34px sans-serif';
+  ctx.font = 'bold 40px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('REDLINE EXPWY  //  WANGAN', 256, 56);
+  ctx.fillText('REDLINE', 256, 58);
 
   ctx.fillStyle = '#38e8ff';
   ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('NO HESI  •  ALL LANES OPEN  •  EXIT 09', 256, 94);
+  ctx.fillText('ALL LANES OPEN  •  EXIT 09', 256, 96);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
