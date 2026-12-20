@@ -1,4 +1,4 @@
-const CACHE_NAME = 'redline-v11';
+const CACHE_NAME = 'redline-v12';
 
 const LOCAL_ASSETS = [
   './',
@@ -11,6 +11,7 @@ const LOCAL_ASSETS = [
   './src/main.js',
   './src/physics.js',
   './src/scene.js',
+  './src/elantraModel.js',
   './src/traffic.js',
   './src/input.js',
   './src/audio.js',

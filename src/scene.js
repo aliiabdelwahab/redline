@@ -4,6 +4,10 @@ import {
   ROAD_HALF_WIDTH,
   GUARDRAIL_X,
 } from './physics.js';
+import {
+  buildElantraMD,
+  createNightHighwayEnvMap,
+} from './elantraModel.js';
 
 export const CAMERA_MODES = Object.freeze(['CHASE', 'HOOD', 'BUMPER']);
 export const BEAM_MODES = Object.freeze(['LOW', 'HIGH', 'STROBE']);
@@ -42,7 +46,7 @@ function createAsphaltTexture(maxAnisotropy) {
     ctx.fillRect(cx + 14, 0, 14, 1024);
   }
 
-  // Solid outer lane boundary lines (shoulder edges at Â±7.4m)
+  // Solid outer lane boundary lines (shoulder edges at Ã‚Â±7.4m)
   const leftEdgePx = (-7.4 + ROAD_HALF_WIDTH) * pxPerM;
   const rightEdgePx = (7.4 + ROAD_HALF_WIDTH) * pxPerM;
 
@@ -70,7 +74,7 @@ function createAsphaltTexture(maxAnisotropy) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 16); // 340m road / 16 â‰ˆ 21.25m per texture repeat
+  tex.repeat.set(1, 16); // 340m road / 16 Ã¢â€°Ë† 21.25m per texture repeat
   tex.anisotropy = Math.min(8, maxAnisotropy || 1);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -140,7 +144,7 @@ function createHighwaySignTexture() {
 
   ctx.fillStyle = '#38e8ff';
   ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('ALL LANES OPEN  â€¢  EXIT 09', 256, 96);
+  ctx.fillText('ALL LANES OPEN  Ã¢â‚¬Â¢  EXIT 09', 256, 96);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1258,482 +1262,6 @@ function buildM3GTR(glowTexWarm, glowTexRed) {
   };
 }
 
-function createElantraPlateTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-
-  // Crisp Egyptian license plate frame
-  ctx.fillStyle = '#0e1118';
-  ctx.fillRect(0, 0, 256, 128);
-
-  // Inner plate white body
-  ctx.fillStyle = '#f2f6fc';
-  ctx.fillRect(8, 8, 240, 112);
-
-  // Iconic Egyptian sky-blue top header bar
-  ctx.fillStyle = '#189ce0';
-  ctx.fillRect(8, 8, 240, 38);
-
-  // Subtle divider line
-  ctx.fillStyle = '#114d73';
-  ctx.fillRect(8, 45, 240, 2);
-
-  // EGYPT text on left of blue bar + decorative emblem stroke on right
-  ctx.fillStyle = '#081b2a';
-  ctx.font = 'bold 21px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('EGYPT', 20, 35);
-
-  ctx.textAlign = 'right';
-  ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('Ù…ØµØ±', 234, 35);
-
-  // Subtle clean plate sheen (matches photo's crisp white Egyptian plate)
-  const grad = ctx.createLinearGradient(0, 48, 0, 120);
-  grad.addColorStop(0, 'rgba(255,255,255,0.2)');
-  grad.addColorStop(1, 'rgba(180,196,216,0.25)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(8, 47, 240, 73);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createElantraBadgeTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 96;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, 512, 96);
-
-  // Left chrome ELANTRA badge
-  ctx.fillStyle = '#e5edf7';
-  ctx.font = 'italic bold 24px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('ELANTRA', 26, 62);
-
-  // Center chrome Hyundai oval emblem (tilted stylized H)
-  const cx = 256;
-  const cy = 48;
-  ctx.strokeStyle = '#eef4fc';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, 42, 22, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.lineWidth = 5.5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - 18, cy + 12);
-  ctx.lineTo(cx - 6, cy - 12);
-  ctx.moveTo(cx + 6, cy + 12);
-  ctx.lineTo(cx + 18, cy - 12);
-  ctx.moveTo(cx - 12, cy + 1);
-  ctx.lineTo(cx + 12, cy - 1);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function buildElantraMD(glowTexWarm, glowTexRed) {
-  const root = new THREE.Group();
-  const bodyGroup = new THREE.Group();
-  root.add(bodyGroup);
-
-  // 2016 Hyundai Elantra MD â€” Metallic Espresso Bronze / Hazel Brown
-  const bronzeMat = new THREE.MeshStandardMaterial({
-    color: 0x624f40,
-    emissive: 0x110c08,
-    roughness: 0.22,
-    metalness: 0.66,
-  });
-  const trimBlackMat = new THREE.MeshStandardMaterial({
-    color: 0x161920,
-    roughness: 0.72,
-    metalness: 0.24,
-  });
-  const chromeMat = new THREE.MeshStandardMaterial({
-    color: 0xdce4f0,
-    roughness: 0.16,
-    metalness: 0.94,
-  });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x0a101d,
-    roughness: 0.1,
-    metalness: 0.9,
-  });
-  const tireMat = new THREE.MeshStandardMaterial({
-    color: 0x111318,
-    roughness: 0.84,
-    metalness: 0.08,
-  });
-  const alloyMat = new THREE.MeshStandardMaterial({
-    color: 0xd8e0ec,
-    roughness: 0.22,
-    metalness: 0.88,
-  });
-  const caliperMat = new THREE.MeshBasicMaterial({ color: 0xd8a84a });
-
-  const headlightMat = new THREE.MeshBasicMaterial({ color: 0xf0faff });
-  const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xff1932 });
-  const reverseLightMat = new THREE.MeshBasicMaterial({ color: 0xdde7f4 });
-  const reflectorMat = new THREE.MeshBasicMaterial({ color: 0xc81428 });
-  const brakeLightMat = new THREE.MeshBasicMaterial({ color: 0x560814 });
-
-  // Ground contact shadow
-  const shadowMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.36, 4.96),
-    new THREE.MeshBasicMaterial({
-      color: 0x000000,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    })
-  );
-  shadowMesh.rotation.x = -Math.PI / 2;
-  shadowMesh.position.y = 0.025;
-  root.add(shadowMesh);
-
-  // Fluidic Sculpture 4-Door Sedan Main Lower Body
-  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.48, 4.52), bronzeMat);
-  lowerBody.position.set(0, 0.55, 0);
-  bodyGroup.add(lowerBody);
-
-  // Sculpted Fluidic Side Character Beltlines (rising slightly rear-ward)
-  const creaseGeo = new THREE.BoxGeometry(0.05, 0.1, 3.35);
-  const creaseL = new THREE.Mesh(creaseGeo, bronzeMat);
-  creaseL.position.set(-0.955, 0.72, 0.05);
-  creaseL.rotation.x = 0.025;
-  bodyGroup.add(creaseL);
-  const creaseR = creaseL.clone();
-  creaseR.position.x = 0.955;
-  bodyGroup.add(creaseR);
-
-  // Sweeping sloped hood
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.17, 1.44), bronzeMat);
-  hood.position.set(0, 0.81, -1.42);
-  hood.rotation.x = 0.095;
-  bodyGroup.add(hood);
-
-  // Sleek 4-door fastback sedan greenhouse & dark tinted windows
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.46, 2.02), glassMat);
-  cabin.position.set(0, 1.04, 0.04);
-  bodyGroup.add(cabin);
-
-  // Sculpted bronze roof arch
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.075, 1.48), bronzeMat);
-  roof.position.set(0, 1.29, 0.02);
-  bodyGroup.add(roof);
-
-  // Iconic slightly tilted-open dark glass sunroof (just like the photo!)
-  const sunroof = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.035, 0.52), glassMat);
-  sunroof.position.set(0, 1.355, -0.18);
-  sunroof.rotation.x = -0.14;
-  bodyGroup.add(sunroof);
-
-  // Swept windshield & sloping coupe-like rear fastback window
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.06, 0.92), glassMat);
-  windshield.position.set(0, 1.07, -0.92);
-  windshield.rotation.x = 0.62;
-  bodyGroup.add(windshield);
-
-  const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 1.02), glassMat);
-  rearGlass.position.set(0, 1.07, 1.02);
-  rearGlass.rotation.x = -0.58;
-  bodyGroup.add(rearGlass);
-
-  // Sculpted Bronze C-Pillars framing the sweeping rear glass
-  const cPillarGeo = new THREE.BoxGeometry(0.14, 0.07, 1.0);
-  const cPillarL = new THREE.Mesh(cPillarGeo, bronzeMat);
-  cPillarL.position.set(-0.71, 1.08, 1.02);
-  cPillarL.rotation.x = -0.58;
-  bodyGroup.add(cPillarL);
-  const cPillarR = cPillarL.clone();
-  cPillarR.position.x = 0.71;
-  bodyGroup.add(cPillarR);
-
-  // High-deck Elantra MD trunk lid & integrated subtle lip
-  const trunk = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.25, 0.96), bronzeMat);
-  trunk.position.set(0, 0.85, 1.72);
-  bodyGroup.add(trunk);
-
-  const trunkLip = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.05, 0.16), bronzeMat);
-  trunkLip.position.set(0, 0.985, 2.12);
-  trunkLip.rotation.x = -0.12;
-  bodyGroup.add(trunkLip);
-
-  // Rear bumper matte black lower valance (distinctive 2016 Elantra MD facelift!)
-  const rearValance = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.18, 0.16), trimBlackMat);
-  rearValance.position.set(0, 0.34, 2.23);
-  bodyGroup.add(rearValance);
-
-  // Lower rear bumper red reflectors (left & right above matte black valance)
-  const refGeo = new THREE.BoxGeometry(0.28, 0.045, 0.04);
-  const refL = new THREE.Mesh(refGeo, reflectorMat);
-  refL.position.set(-0.66, 0.45, 2.265);
-  bodyGroup.add(refL);
-  const refR = refL.clone();
-  refR.position.x = 0.66;
-  bodyGroup.add(refR);
-
-  // Egyptian License Plate + Trunk Hyundai/ELANTRA Badges
-  const plateTex = createElantraPlateTexture();
-  const plateMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.46, 0.23),
-    new THREE.MeshBasicMaterial({ map: plateTex })
-  );
-  plateMesh.position.set(0, 0.69, 2.268);
-  bodyGroup.add(plateMesh);
-
-  const badgeTex = createElantraBadgeTexture();
-  const badgeMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.12, 0.21),
-    new THREE.MeshBasicMaterial({ map: badgeTex, transparent: true, depthWrite: false })
-  );
-  badgeMesh.position.set(0, 0.88, 2.268);
-  bodyGroup.add(badgeMesh);
-
-  // Hexagonal Hyundai Front Grille + Chrome Bar + Black Lower Chin
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.22, 0.08), trimBlackMat);
-  grille.position.set(0, 0.5, -2.25);
-  bodyGroup.add(grille);
-
-  const grilleChrome = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.045, 0.09), chromeMat);
-  grilleChrome.position.set(0, 0.57, -2.255);
-  bodyGroup.add(grilleChrome);
-
-  const frontChin = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.06, 0.24), trimBlackMat);
-  frontChin.position.set(0, 0.28, -2.18);
-  bodyGroup.add(frontChin);
-
-  // Side mirrors (body-colored bronze caps)
-  const mirrorGeo = new THREE.BoxGeometry(0.22, 0.095, 0.15);
-  const mirrorL = new THREE.Mesh(mirrorGeo, bronzeMat);
-  mirrorL.position.set(-0.96, 0.96, -0.62);
-  bodyGroup.add(mirrorL);
-  const mirrorR = mirrorL.clone();
-  mirrorR.position.x = 0.96;
-  bodyGroup.add(mirrorR);
-
-  // Hidden sleeper twin turbo exhausts tucked under matte black valance + flames
-  const exhaustGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.16, 12);
-  exhaustGeo.rotateX(Math.PI / 2);
-  const exhaustMat = new THREE.MeshStandardMaterial({ color: 0xa6b2c4, metalness: 0.9, roughness: 0.24 });
-  const tipL = new THREE.Mesh(exhaustGeo, exhaustMat);
-  tipL.position.set(-0.48, 0.26, 2.24);
-  bodyGroup.add(tipL);
-  const tipR = new THREE.Mesh(exhaustGeo, exhaustMat);
-  tipR.position.set(0.48, 0.26, 2.24);
-  bodyGroup.add(tipR);
-
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: 0x6cd8ff,
-    transparent: true,
-    opacity: 0.94,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const flameGeo = new THREE.ConeGeometry(0.13, 0.72, 8);
-  flameGeo.rotateX(Math.PI / 2);
-  const flameL = new THREE.Mesh(flameGeo, flameMat);
-  flameL.position.set(-0.48, 0.26, 2.64);
-  flameL.visible = false;
-  bodyGroup.add(flameL);
-  const flameR = new THREE.Mesh(flameGeo, flameMat);
-  flameR.position.set(0.48, 0.26, 2.64);
-  flameR.visible = false;
-  bodyGroup.add(flameR);
-
-  // Swept-back Elantra MD Projector Headlights + Road Beam
-  const hlGeo = new THREE.BoxGeometry(0.48, 0.12, 0.08);
-  const hlL = new THREE.Mesh(hlGeo, headlightMat);
-  hlL.position.set(-0.64, 0.63, -2.25);
-  hlL.rotation.z = -0.08;
-  bodyGroup.add(hlL);
-  const hlR = new THREE.Mesh(hlGeo, headlightMat);
-  hlR.position.set(0.64, 0.63, -2.25);
-  hlR.rotation.z = 0.08;
-  bodyGroup.add(hlR);
-
-  const hlSpriteMat = new THREE.SpriteMaterial({
-    map: glowTexWarm,
-    color: 0xe4f7ff,
-    transparent: true,
-    opacity: 0.76,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const hlSpriteL = new THREE.Sprite(hlSpriteMat);
-  hlSpriteL.position.set(-0.64, 0.63, -2.31);
-  hlSpriteL.scale.set(0.94, 0.56, 1);
-  bodyGroup.add(hlSpriteL);
-  const hlSpriteR = new THREE.Sprite(hlSpriteMat);
-  hlSpriteR.position.set(0.64, 0.63, -2.31);
-  hlSpriteR.scale.set(0.94, 0.56, 1);
-  bodyGroup.add(hlSpriteR);
-
-  const beamMat = new THREE.MeshBasicMaterial({
-    map: glowTexWarm,
-    color: 0xd6f3ff,
-    transparent: true,
-    opacity: 0.24,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const headlightBeam = new THREE.Mesh(new THREE.PlaneGeometry(4.9, 22), beamMat);
-  headlightBeam.rotation.x = -Math.PI / 2;
-  headlightBeam.position.set(0, 0.04, -12.6);
-  root.add(headlightBeam);
-
-  const headlightSpot = new THREE.SpotLight(0xe4f6ff, 46, 64, Math.PI * 0.26, 0.62, 1.32);
-  headlightSpot.position.set(0, 0.78, -2.14);
-  headlightSpot.target.position.set(0, 0.2, -28);
-  root.add(headlightSpot);
-  root.add(headlightSpot.target);
-
-  // ---- Signature 2016 Elantra MD Facelift Wrap-Around LED Taillights ----
-  // Wide sweeping red outer-upper housings + silver-white inner-lower reverse strip
-  const tlMainGeo = new THREE.BoxGeometry(0.56, 0.13, 0.07);
-  const tlL = new THREE.Mesh(tlMainGeo, tailLightMat);
-  tlL.position.set(-0.64, 0.82, 2.255);
-  tlL.rotation.z = 0.06;
-  bodyGroup.add(tlL);
-  const tlR = new THREE.Mesh(tlMainGeo, tailLightMat);
-  tlR.position.set(0.64, 0.82, 2.255);
-  tlR.rotation.z = -0.06;
-  bodyGroup.add(tlR);
-
-  // Wrap-around side quarter-panel taillight blades
-  const tlWrapGeo = new THREE.BoxGeometry(0.06, 0.11, 0.34);
-  const tlWrapL = new THREE.Mesh(tlWrapGeo, tailLightMat);
-  tlWrapL.position.set(-0.94, 0.81, 2.09);
-  bodyGroup.add(tlWrapL);
-  const tlWrapR = tlWrapL.clone();
-  tlWrapR.position.x = 0.94;
-  bodyGroup.add(tlWrapR);
-
-  // Inner-lower crisp white/clear reverse-lamp lens strip (classic 2016 MD facelift look)
-  const revGeo = new THREE.BoxGeometry(0.32, 0.055, 0.076);
-  const revL = new THREE.Mesh(revGeo, reverseLightMat);
-  revL.position.set(-0.52, 0.755, 2.258);
-  revL.rotation.z = 0.05;
-  bodyGroup.add(revL);
-  const revR = new THREE.Mesh(revGeo, reverseLightMat);
-  revR.position.set(0.52, 0.755, 2.258);
-  revR.rotation.z = -0.05;
-  bodyGroup.add(revR);
-
-  // Dynamic Brake Light Flare + Rear Window High-Mount 3rd Brake Light
-  const brakeGeo = new THREE.BoxGeometry(0.5, 0.12, 0.08);
-  const brakeL = new THREE.Mesh(brakeGeo, brakeLightMat);
-  brakeL.position.set(-0.64, 0.82, 2.262);
-  brakeL.rotation.z = 0.06;
-  bodyGroup.add(brakeL);
-  const brakeR = new THREE.Mesh(brakeGeo, brakeLightMat);
-  brakeR.position.set(0.64, 0.82, 2.262);
-  brakeR.rotation.z = -0.06;
-  bodyGroup.add(brakeR);
-
-  const brakeCenter = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.042, 0.05), brakeLightMat);
-  brakeCenter.position.set(0, 1.24, 0.78);
-  bodyGroup.add(brakeCenter);
-
-  const tailGlowMat = new THREE.SpriteMaterial({
-    map: glowTexRed,
-    color: 0xff1e3c,
-    transparent: true,
-    opacity: 0.66,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const tailSpriteL = new THREE.Sprite(tailGlowMat);
-  tailSpriteL.position.set(-0.66, 0.82, 2.34);
-  tailSpriteL.scale.set(1.22, 0.66, 1);
-  bodyGroup.add(tailSpriteL);
-  const tailSpriteR = new THREE.Sprite(tailGlowMat);
-  tailSpriteR.position.set(0.66, 0.82, 2.34);
-  tailSpriteR.scale.set(1.22, 0.66, 1);
-  bodyGroup.add(tailSpriteR);
-
-  const rearGroundMat = new THREE.MeshBasicMaterial({
-    map: glowTexRed,
-    color: 0xff1e3c,
-    transparent: true,
-    opacity: 0.18,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const rearGroundGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.6), rearGroundMat);
-  rearGroundGlow.rotation.x = -Math.PI / 2;
-  rearGroundGlow.position.set(0, 0.035, 3.3);
-  root.add(rearGroundGlow);
-
-  // 4 Silver 5-Split-Spoke Alloy Wheels (matches photo's bright silver Elantra MD alloys)
-  const wheelTireGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.25, 16);
-  wheelTireGeo.rotateZ(Math.PI / 2);
-  const wheelRimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.265, 10);
-  wheelRimGeo.rotateZ(Math.PI / 2);
-  const wheelHubGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.275, 8);
-  wheelHubGeo.rotateZ(Math.PI / 2);
-  const caliperGeo = new THREE.BoxGeometry(0.12, 0.16, 0.13);
-
-  const wheelPositions = [
-    { x: -0.92, y: 0.34, z: -1.38, front: true },
-    { x: 0.92, y: 0.34, z: -1.38, front: true },
-    { x: -0.92, y: 0.34, z: 1.38, front: false },
-    { x: 0.92, y: 0.34, z: 1.38, front: false },
-  ];
-
-  const steerPivots = [];
-  const spinMeshes = [];
-
-  for (let i = 0; i < wheelPositions.length; i++) {
-    const wp = wheelPositions[i];
-    const pivot = new THREE.Group();
-    pivot.position.set(wp.x, wp.y, wp.z);
-
-    const spinGroup = new THREE.Group();
-    spinGroup.add(new THREE.Mesh(wheelTireGeo, tireMat));
-    spinGroup.add(new THREE.Mesh(wheelRimGeo, alloyMat));
-    spinGroup.add(new THREE.Mesh(wheelHubGeo, trimBlackMat));
-    pivot.add(spinGroup);
-
-    const caliper = new THREE.Mesh(caliperGeo, caliperMat);
-    caliper.position.set(wp.x > 0 ? -0.05 : 0.05, 0.02, 0.11);
-    pivot.add(caliper);
-
-    root.add(pivot);
-    spinMeshes.push(spinGroup);
-    if (wp.front) steerPivots.push(pivot);
-  }
-
-  return {
-    root,
-    bodyGroup,
-    steerPivots,
-    spinMeshes,
-    brakeLightMat,
-    tailGlowMat,
-    tailSpriteL,
-    tailSpriteR,
-    rearGroundMat,
-    headlightSpot,
-    headlightBeam,
-    beamMat,
-    hlSpriteL,
-    hlSpriteR,
-    hlSpriteMat,
-    headlightMat,
-    flameL,
-    flameR,
-  };
-}
-
 export function createScene(canvas) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -1998,11 +1526,12 @@ export function createScene(canvas) {
   scene.add(skylineGroup);
 
   // ---- Pre-Built Playable Player Cars (Zero Runtime Allocations on Car Switch!) ----
+  const nightEnvMap = createNightHighwayEnvMap(renderer);
   const cars = {
     gt3rs: buildPlayerCoupe(glowTexWarm, glowTexRed),
     svj: buildAventadorSVJ(glowTexWarm, glowTexRed),
     m3gtr: buildM3GTR(glowTexWarm, glowTexRed),
-    elantra: buildElantraMD(glowTexWarm, glowTexRed),
+    elantra: buildElantraMD(glowTexWarm, glowTexRed, nightEnvMap),
   };
   scene.add(cars.gt3rs.root);
   scene.add(cars.svj.root);
@@ -2265,7 +1794,7 @@ export function createScene(canvas) {
       playerCar.tailSpriteR.scale.set(1.65, 0.92, 1);
       playerCar.rearGroundMat.opacity = 0.48;
     } else {
-      playerCar.brakeLightMat.color.setHex(0x520814);
+      playerCar.brakeLightMat.color.setHex(activeCarId === 'elantra' ? 0x1e0205 : 0x520814);
       playerCar.tailGlowMat.opacity = 0.62;
       playerCar.tailSpriteL.scale.set(1.1, 0.62, 1);
       playerCar.tailSpriteR.scale.set(1.1, 0.62, 1);
