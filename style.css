@@ -337,6 +337,15 @@ body {
   color: var(--cyan);
 }
 
+.hud-pill.pdk-man {
+  border-color: rgba(255, 176, 32, 0.65);
+  background: rgba(44, 28, 10, 0.78);
+}
+
+.hud-pill.pdk-man .pill-state {
+  color: var(--amber);
+}
+
 .hud-pill.muted {
   opacity: 0.58;
 }
@@ -489,6 +498,29 @@ body {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42);
+}
+
+.tach-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.tach-badge {
+  color: var(--crimson);
+}
+
+.tach-rpm {
+  color: var(--text-dim);
+}
+
+.tach-rpm.redline {
+  color: #ff4764;
+  text-shadow: 0 0 10px rgba(255, 30, 60, 0.75);
 }
 
 .tach-track {

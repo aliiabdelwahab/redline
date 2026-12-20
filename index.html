@@ -66,6 +66,10 @@
           <span class="pill-label">TCS</span>
           <span id="tcs-state" class="pill-state">ON</span>
         </button>
+        <button id="btn-pdk" class="hud-pill" type="button" aria-pressed="false" title="7-Speed PDK Mode (P) — E/Q or Paddles to Shift">
+          <span class="pill-label">PDK</span>
+          <span id="pdk-state" class="pill-state">AUTO</span>
+        </button>
         <button id="btn-cam" class="hud-pill" type="button" title="Switch Camera (C)">
           <span class="pill-label">CAM</span>
           <span id="cam-state" class="pill-state">CHASE</span>
@@ -108,23 +112,27 @@
         </div>
       </div>
 
-      <!-- Center: Digital Speedometer, Gear & Redline Tach -->
+      <!-- Center: Digital Speedometer, 7-Speed PDK Gear & 9,000 RPM Tach -->
       <div class="cluster-center">
         <div class="tach-frame">
+          <div class="tach-meta">
+            <span class="tach-badge">GT3 RS // 7-PDK</span>
+            <span id="hud-rpm-val" class="tach-rpm tabular">1,000 RPM</span>
+          </div>
           <div class="tach-track">
             <div id="hud-rpm-bar" class="tach-fill"></div>
             <div class="tach-redzone"></div>
           </div>
           <div class="speed-row">
             <div class="gear-box">
-              <span class="gear-label">G</span>
+              <span class="gear-label">PDK</span>
               <span id="hud-gear" class="gear-val tabular">1</span>
             </div>
             <div class="speed-box">
               <span id="hud-speed" class="speed-val tabular">0</span>
               <span class="speed-unit">KM/H</span>
             </div>
-            <div id="hud-drift-badge" class="status-badge">TCSD</div>
+            <div id="hud-drift-badge" class="status-badge">TCS</div>
           </div>
         </div>
       </div>
@@ -176,7 +184,7 @@
 
       <div class="controls-legend">
         <span><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS</span>
-        <span><b>Desktop &amp; Wheel:</b> USB Wheel + Pedals / Gamepad &bull; WASD / Arrows &bull; Space H-Brake &bull; C Cam &bull; T TCS</span>
+        <span><b>Desktop &amp; Wheel:</b> USB Wheel + Pedals / Paddles &bull; WASD / Arrows &bull; E/Q Shift &bull; P PDK &bull; Space H-Brake &bull; C Cam &bull; T TCS</span>
       </div>
     </div>
   </section>
@@ -285,6 +293,16 @@
           <span class="bind-name">HANDBRAKE</span>
           <span id="bind-val-handbrake" class="bind-badge">AUTO</span>
           <button class="btn-bind" type="button" data-bind="handbrake">BIND</button>
+        </div>
+        <div class="bind-row">
+          <span class="bind-name">PDK SHIFT +</span>
+          <span id="bind-val-shiftUp" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="shiftUp">BIND</button>
+        </div>
+        <div class="bind-row">
+          <span class="bind-name">PDK SHIFT -</span>
+          <span id="bind-val-shiftDown" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="shiftDown">BIND</button>
         </div>
         <div class="bind-row">
           <span class="bind-name">CAMERA BTN</span>

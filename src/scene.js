@@ -294,32 +294,32 @@ function buildPlayerCoupe(glowTexWarm, glowTexRed) {
   strutR.position.set(0.52, 0.96, 1.98);
   bodyGroup.add(strutR);
 
-  // Quad exhaust tips + backfire flame cones (shown briefly on upshift)
-  const exhaustGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.16, 10);
+  // Iconic 911 GT3 RS twin center-exit titanium exhausts + shift/blip flames
+  const exhaustGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.18, 12);
   exhaustGeo.rotateX(Math.PI / 2);
-  const exhaustMat = new THREE.MeshStandardMaterial({ color: 0x9aa6ba, metalness: 0.9, roughness: 0.2 });
-  const exhaustOffsets = [-0.56, -0.42, 0.42, 0.56];
+  const exhaustMat = new THREE.MeshStandardMaterial({ color: 0xbac6da, metalness: 0.92, roughness: 0.18 });
+  const exhaustOffsets = [-0.11, 0.11];
   for (let i = 0; i < exhaustOffsets.length; i++) {
     const tip = new THREE.Mesh(exhaustGeo, exhaustMat);
-    tip.position.set(exhaustOffsets[i], 0.31, 2.27);
+    tip.position.set(exhaustOffsets[i], 0.31, 2.28);
     bodyGroup.add(tip);
   }
 
   const flameMat = new THREE.MeshBasicMaterial({
-    color: 0xff8a2b,
+    color: 0xff8c38,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const flameGeo = new THREE.ConeGeometry(0.11, 0.55, 8);
+  const flameGeo = new THREE.ConeGeometry(0.11, 0.58, 8);
   flameGeo.rotateX(Math.PI / 2);
   const flameL = new THREE.Mesh(flameGeo, flameMat);
-  flameL.position.set(-0.49, 0.31, 2.58);
+  flameL.position.set(-0.11, 0.31, 2.58);
   flameL.visible = false;
   bodyGroup.add(flameL);
   const flameR = new THREE.Mesh(flameGeo, flameMat);
-  flameR.position.set(0.49, 0.31, 2.58);
+  flameR.position.set(0.11, 0.31, 2.58);
   flameR.visible = false;
   bodyGroup.add(flameR);
 
@@ -912,9 +912,9 @@ export function createScene(canvas) {
       playerCar.rearGroundMat.opacity = 0.16;
     }
 
-    // Exhaust upshift flame burst
-    if (physicsState.justShifted) {
-      exhaustFlashTimer = 0.11;
+    // Center-exit GT3 RS titanium exhaust flame pop on PDK upshift or high-RPM downshift blip
+    if (physicsState.justShifted || (physicsState.justDownshifted && physicsState.rpm > 0.68)) {
+      exhaustFlashTimer = physicsState.justShifted ? 0.095 : 0.075;
     }
     if (exhaustFlashTimer > 0) {
       exhaustFlashTimer -= dt;

@@ -52,6 +52,8 @@ function createDefaultWheelConfig() {
     gas: { kind: 'auto', padIndex: -1, index: 7, rest: 0, active: 1 },
     brake: { kind: 'auto', padIndex: -1, index: 6, rest: 0, active: 1 },
     handbrake: { kind: 'auto', padIndex: -1, index: 0, rest: 0, active: 1 },
+    shiftUp: { kind: 'auto', padIndex: -1, index: 5, rest: 0, active: 1 },
+    shiftDown: { kind: 'auto', padIndex: -1, index: 4, rest: 0, active: 1 },
     camera: { kind: 'auto', padIndex: -1, index: 3, rest: 0, active: 1 },
     tcs: { kind: 'auto', padIndex: -1, index: 1, rest: 0, active: 1 },
   };
@@ -73,6 +75,8 @@ function loadWheelConfig() {
       gas: parsed.gas || def.gas,
       brake: parsed.brake || def.brake,
       handbrake: parsed.handbrake || def.handbrake,
+      shiftUp: parsed.shiftUp || def.shiftUp,
+      shiftDown: parsed.shiftDown || def.shiftDown,
       camera: parsed.camera || def.camera,
       tcs: parsed.tcs || def.tcs,
     };
@@ -94,6 +98,9 @@ export function createInput(callbacks) {
     onFirstGesture,
     onCycleCamera,
     onToggleTCS,
+    onTogglePDK,
+    onShiftUp,
+    onShiftDown,
     onToggleMute,
     onRestartOrStart,
     onGyroStateChange,
@@ -162,6 +169,8 @@ export function createInput(callbacks) {
   const prevBtnState = new Uint8Array(MAX_PADS * MAX_BTNS);
   let prevCamPressed = false;
   let prevTcsPressed = false;
+  let prevShiftUpPressed = false;
+  let prevShiftDownPressed = false;
   let prevStartPressed = false;
 
   // Interactive binding capture state
@@ -544,8 +553,7 @@ export function createInput(callbacks) {
       if (role === 'handbrake') {
         const a = gp.buttons[0];
         const x = gp.buttons[2];
-        const rb = gp.buttons[5];
-        return (a && a.pressed) || (x && x.pressed) || (rb && rb.pressed) ? 1 : 0;
+        return (a && a.pressed) || (x && x.pressed) ? 1 : 0;
       }
       return 0;
     }
@@ -619,7 +627,7 @@ export function createInput(callbacks) {
 
     if (role === 'handbrake') {
       if (btns) {
-        if ((btns[0] && btns[0].pressed) || (btns[2] && btns[2].pressed) || (btns[4] && btns[4].pressed) || (btns[5] && btns[5].pressed)) {
+        if ((btns[0] && btns[0].pressed) || (btns[2] && btns[2].pressed)) {
           return 1;
         }
       }
@@ -805,7 +813,21 @@ export function createInput(callbacks) {
       notifyGesture();
     }
 
-    // Edge-triggered action buttons (Camera, TCS, Restart/Start)
+    // Edge-triggered PDK shift paddles & action buttons (Shift Up/Down, Camera, TCS, Start)
+    const shiftUpNow = readActionButton(wheelConfig.shiftUp, pads, 5);
+    if (shiftUpNow && !prevShiftUpPressed && onShiftUp) {
+      notifyGesture();
+      onShiftUp();
+    }
+    prevShiftUpPressed = shiftUpNow;
+
+    const shiftDownNow = readActionButton(wheelConfig.shiftDown, pads, 4);
+    if (shiftDownNow && !prevShiftDownPressed && onShiftDown) {
+      notifyGesture();
+      onShiftDown();
+    }
+    prevShiftDownPressed = shiftDownNow;
+
     const camNow = readActionButton(wheelConfig.camera, pads, 3);
     if (camNow && !prevCamPressed && onCycleCamera) {
       notifyGesture();
@@ -892,6 +914,12 @@ export function createInput(callbacks) {
         onCycleCamera();
       } else if (code === 'KeyT' && onToggleTCS) {
         onToggleTCS();
+      } else if (code === 'KeyP' && onTogglePDK) {
+        onTogglePDK();
+      } else if (code === 'KeyE' && onShiftUp) {
+        onShiftUp();
+      } else if (code === 'KeyQ' && onShiftDown) {
+        onShiftDown();
       } else if (code === 'KeyM' && onToggleMute) {
         onToggleMute();
       } else if ((code === 'KeyR' || code === 'Enter') && onRestartOrStart) {

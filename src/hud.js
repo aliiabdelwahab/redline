@@ -17,6 +17,7 @@ export function createHUD(callbacks) {
     onRequestGyro,
     onToggleGyro,
     onToggleTCS,
+    onTogglePDK,
     onCycleCamera,
     onToggleMute,
     onOpenWheelModal,
@@ -43,6 +44,7 @@ export function createHUD(callbacks) {
   const speedEl = document.getElementById('hud-speed');
   const gearEl = document.getElementById('hud-gear');
   const rpmBar = document.getElementById('hud-rpm-bar');
+  const rpmValEl = document.getElementById('hud-rpm-val');
   const statusBadge = document.getElementById('hud-drift-badge');
   const steerIndicator = document.getElementById('steer-indicator');
   const steerPad = document.getElementById('steer-pad');
@@ -50,6 +52,9 @@ export function createHUD(callbacks) {
   const btnTcs = document.getElementById('btn-tcs');
   const tcsDot = document.getElementById('tcs-dot');
   const tcsState = document.getElementById('tcs-state');
+
+  const btnPdk = document.getElementById('btn-pdk');
+  const pdkState = document.getElementById('pdk-state');
 
   const btnCam = document.getElementById('btn-cam');
   const camState = document.getElementById('cam-state');
@@ -103,6 +108,8 @@ export function createHUD(callbacks) {
     gas: document.getElementById('bind-val-gas'),
     brake: document.getElementById('bind-val-brake'),
     handbrake: document.getElementById('bind-val-handbrake'),
+    shiftUp: document.getElementById('bind-val-shiftUp'),
+    shiftDown: document.getElementById('bind-val-shiftDown'),
     camera: document.getElementById('bind-val-camera'),
     tcs: document.getElementById('bind-val-tcs'),
   };
@@ -117,6 +124,7 @@ export function createHUD(callbacks) {
   let lastTcsIntervening = false;
   let lastBadgeMode = '';
   let lastRpmPct = -1;
+  let lastRpmDisplay = -1;
   let lastSteerPct = -999;
   let lastComboBarPct = -1;
 
@@ -133,6 +141,7 @@ export function createHUD(callbacks) {
   if (btnStartGyro) btnStartGyro.addEventListener('click', () => onRequestGyro && onRequestGyro());
   if (btnStartWheel) btnStartWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
   if (btnTcs) btnTcs.addEventListener('click', () => onToggleTCS && onToggleTCS());
+  if (btnPdk) btnPdk.addEventListener('click', () => onTogglePDK && onTogglePDK());
   if (btnCam) btnCam.addEventListener('click', () => onCycleCamera && onCycleCamera());
   if (btnGyro) btnGyro.addEventListener('click', () => onToggleGyro && onToggleGyro());
   if (btnWheel) btnWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
@@ -273,7 +282,7 @@ export function createHUD(callbacks) {
 
   function syncWheelConfigUI(cfg, listeningTarget) {
     if (!cfg) return;
-    const keys = ['steer', 'gas', 'brake', 'handbrake', 'camera', 'tcs'];
+    const keys = ['steer', 'gas', 'brake', 'handbrake', 'shiftUp', 'shiftDown', 'camera', 'tcs'];
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if (bindBadges[k]) {
@@ -349,6 +358,16 @@ export function createHUD(callbacks) {
     }
     if (tcsState) {
       tcsState.textContent = enabled ? 'ON' : 'OFF';
+    }
+  }
+
+  function setPDKDisplay(isManual) {
+    if (btnPdk) {
+      btnPdk.classList.toggle('pdk-man', isManual);
+      btnPdk.setAttribute('aria-pressed', String(isManual));
+    }
+    if (pdkState) {
+      pdkState.textContent = isManual ? 'MAN' : 'AUTO';
     }
   }
 
@@ -435,10 +454,17 @@ export function createHUD(callbacks) {
       if (rpmBar) rpmBar.style.transform = `scaleX(${(rpmPct / 100).toFixed(3)})`;
     }
 
-    const isRedline = physicsState.rpm > 0.85;
+    const rpmRounded = Math.round((physicsState.rpmValue || 1000) / 50) * 50;
+    if (rpmRounded !== lastRpmDisplay) {
+      lastRpmDisplay = rpmRounded;
+      if (rpmValEl) rpmValEl.textContent = `${rpmRounded.toLocaleString()} RPM`;
+    }
+
+    const isRedline = physicsState.rpm > 0.89;
     if (isRedline !== lastRedline) {
       lastRedline = isRedline;
       if (rpmBar) rpmBar.classList.toggle('redline', isRedline);
+      if (rpmValEl) rpmValEl.classList.toggle('redline', isRedline);
     }
 
     if (physicsState.tcsActive !== lastTcsIntervening) {
@@ -516,6 +542,7 @@ export function createHUD(callbacks) {
     updateWheelMonitor,
     setBestScore,
     setTCSDisplay,
+    setPDKDisplay,
     setCameraDisplay,
     setGyroDisplay,
     setMuteDisplay,

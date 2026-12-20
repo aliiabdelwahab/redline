@@ -86,6 +86,24 @@ function init() {
     hud.setTCSDisplay(next);
   }
 
+  function handleTogglePDK() {
+    audio.unlock();
+    const isManual = physics.togglePDKMode();
+    hud.setPDKDisplay(isManual);
+  }
+
+  function handleShiftUp() {
+    if (mode !== 'playing' || hud.isWheelModalOpen()) return;
+    audio.unlock();
+    physics.requestShiftUp();
+  }
+
+  function handleShiftDown() {
+    if (mode !== 'playing' || hud.isWheelModalOpen()) return;
+    audio.unlock();
+    physics.requestShiftDown();
+  }
+
   function handleCycleCamera() {
     audio.unlock();
     const label = sceneMgr.cycleCameraMode();
@@ -157,6 +175,9 @@ function init() {
     onFirstGesture: handleFirstGesture,
     onCycleCamera: handleCycleCamera,
     onToggleTCS: handleToggleTCS,
+    onTogglePDK: handleTogglePDK,
+    onShiftUp: handleShiftUp,
+    onShiftDown: handleShiftDown,
     onToggleMute: handleToggleMute,
     onRestartOrStart: handleRestartOrStartKey,
     onGyroStateChange: (enabled, msg) => hud.setGyroDisplay(enabled, msg),
@@ -169,6 +190,7 @@ function init() {
     onRequestGyro: handleRequestGyro,
     onToggleGyro: handleToggleGyro,
     onToggleTCS: handleToggleTCS,
+    onTogglePDK: handleTogglePDK,
     onCycleCamera: handleCycleCamera,
     onToggleMute: handleToggleMute,
     onOpenWheelModal: handleOpenWheelModal,
@@ -193,6 +215,7 @@ function init() {
   physics.resetForMenu();
   traffic.reset(true);
   hud.setTCSDisplay(physics.state.tcsEnabled);
+  hud.setPDKDisplay(physics.state.pdkManual);
   hud.setCameraDisplay(sceneMgr.getCameraMode());
   hud.setGyroDisplay(false, '');
   hud.setGamepadDisplay(input.getGamepadStatus());
@@ -254,7 +277,15 @@ function init() {
       }
 
       if (pState.justShifted) {
-        audio.playShiftPop();
+        audio.playPDKUpshift(pState.rpm);
+      }
+
+      if (pState.justDownshifted) {
+        audio.playPDKDownshift(pState.rpm);
+      }
+
+      if (pState.justLiftedOff) {
+        audio.playLiftOffOverrun();
       }
 
       if (pState.scrapeIntensity > 0.15) {
