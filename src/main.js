@@ -1,4 +1,4 @@
-import { createPhysics } from './physics.js';
+import { createPhysics, CAR_IDS, CAR_PRESETS } from './physics.js';
 import { createScene } from './scene.js';
 import { createTraffic } from './traffic.js';
 import { createInput } from './input.js';
@@ -6,6 +6,24 @@ import { createAudio } from './audio.js';
 import { createHUD } from './hud.js';
 
 const BEST_SCORE_KEY = 'redline_best_score_v1';
+const CAR_CHOICE_KEY = 'redline_selected_car_v1';
+
+function loadSelectedCar() {
+  try {
+    const saved = window.localStorage.getItem(CAR_CHOICE_KEY);
+    return saved && CAR_PRESETS[saved] ? saved : 'gt3rs';
+  } catch {
+    return 'gt3rs';
+  }
+}
+
+function saveSelectedCar(carId) {
+  try {
+    window.localStorage.setItem(CAR_CHOICE_KEY, carId);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
 
 function loadBestScore() {
   try {
@@ -56,10 +74,12 @@ function init() {
   const canvas = document.getElementById('game-canvas');
   if (!canvas) return;
 
+  const initialCarId = loadSelectedCar();
   const sceneMgr = createScene(canvas);
-  const physics = createPhysics();
+  const physics = createPhysics(initialCarId);
   const traffic = createTraffic(sceneMgr.scene);
-  const audio = createAudio();
+  const audio = createAudio(initialCarId);
+  sceneMgr.setCar(initialCarId);
 
   let mode = 'menu'; // 'menu' | 'playing' | 'crashed'
   let score = 0;
@@ -92,6 +112,21 @@ function init() {
     crashOverlayShown = false;
     mode = 'playing';
     hud.showPlaying(bestScore);
+  }
+
+  function handleSelectCar(carId) {
+    audio.unlock();
+    const preset = physics.setCar(carId);
+    sceneMgr.setCar(preset.id);
+    audio.setCar(preset.id);
+    hud.setCarDisplay(preset);
+    saveSelectedCar(preset.id);
+  }
+
+  function handleCycleCar() {
+    const currIdx = CAR_IDS.indexOf(physics.state.carId);
+    const nextId = CAR_IDS[(currIdx + 1) % CAR_IDS.length];
+    handleSelectCar(nextId);
   }
 
   function handleToggleTCS() {
@@ -189,6 +224,7 @@ function init() {
   const input = createInput({
     onFirstGesture: handleFirstGesture,
     onCycleCamera: handleCycleCamera,
+    onCycleCar: handleCycleCar,
     onToggleTCS: handleToggleTCS,
     onTogglePDK: handleTogglePDK,
     onShiftUp: handleShiftUp,
@@ -202,6 +238,8 @@ function init() {
   const hud = createHUD({
     onStartDrive: startNewRun,
     onRestartDrive: startNewRun,
+    onSelectCar: handleSelectCar,
+    onCycleCar: handleCycleCar,
     onRequestGyro: handleRequestGyro,
     onToggleGyro: handleToggleGyro,
     onToggleTCS: handleToggleTCS,
@@ -229,6 +267,7 @@ function init() {
   // Initial UI & scenic night highway showcase
   physics.resetForMenu();
   traffic.reset(true);
+  hud.setCarDisplay(physics.getCarPreset());
   hud.setTCSDisplay(physics.state.tcsEnabled);
   hud.setPDKDisplay(physics.state.pdkManual);
   hud.setCameraDisplay(sceneMgr.getCameraMode());
@@ -293,6 +332,10 @@ function init() {
 
       if (pState.justShifted) {
         audio.playPDKUpshift(pState.rpm);
+        // Visceral Corsa single-clutch ISR shift punch on the Aventador SVJ!
+        if (pState.carId === 'svj') {
+          sceneMgr.addCameraShake(0.11);
+        }
       }
 
       if (pState.justDownshifted) {

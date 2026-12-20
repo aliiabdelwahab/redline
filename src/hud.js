@@ -14,6 +14,8 @@ export function createHUD(callbacks) {
   const {
     onStartDrive,
     onRestartDrive,
+    onSelectCar,
+    onCycleCar,
     onRequestGyro,
     onToggleGyro,
     onToggleTCS,
@@ -43,17 +45,23 @@ export function createHUD(callbacks) {
 
   const speedEl = document.getElementById('hud-speed');
   const gearEl = document.getElementById('hud-gear');
+  const gearLabelEl = document.getElementById('hud-gear-label');
+  const tachBadgeEl = document.getElementById('hud-tach-badge');
   const rpmBar = document.getElementById('hud-rpm-bar');
   const rpmValEl = document.getElementById('hud-rpm-val');
   const statusBadge = document.getElementById('hud-drift-badge');
   const steerIndicator = document.getElementById('steer-indicator');
   const steerPad = document.getElementById('steer-pad');
 
+  const btnCar = document.getElementById('btn-car');
+  const carState = document.getElementById('car-state');
+
   const btnTcs = document.getElementById('btn-tcs');
   const tcsDot = document.getElementById('tcs-dot');
   const tcsState = document.getElementById('tcs-state');
 
   const btnPdk = document.getElementById('btn-pdk');
+  const pdkLabel = document.getElementById('pdk-label');
   const pdkState = document.getElementById('pdk-state');
 
   const btnCam = document.getElementById('btn-cam');
@@ -68,6 +76,8 @@ export function createHUD(callbacks) {
   const btnMute = document.getElementById('btn-mute');
   const muteState = document.getElementById('mute-state');
 
+  const startBrandBadge = document.getElementById('start-brand-badge');
+  const carCards = overlayStart ? overlayStart.querySelectorAll('[data-car]') : [];
   const startBestEl = document.getElementById('start-best');
   const startSteerModeEl = document.getElementById('start-steer-mode');
   const btnStartDrive = document.getElementById('btn-start-drive');
@@ -140,9 +150,18 @@ export function createHUD(callbacks) {
   if (btnRestart) btnRestart.addEventListener('click', () => onRestartDrive && onRestartDrive());
   if (btnStartGyro) btnStartGyro.addEventListener('click', () => onRequestGyro && onRequestGyro());
   if (btnStartWheel) btnStartWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
+  if (btnCar) btnCar.addEventListener('click', () => onCycleCar && onCycleCar());
   if (btnTcs) btnTcs.addEventListener('click', () => onToggleTCS && onToggleTCS());
   if (btnPdk) btnPdk.addEventListener('click', () => onTogglePDK && onTogglePDK());
   if (btnCam) btnCam.addEventListener('click', () => onCycleCamera && onCycleCamera());
+
+  for (let i = 0; i < carCards.length; i++) {
+    const card = carCards[i];
+    card.addEventListener('click', () => {
+      const id = card.getAttribute('data-car');
+      if (id && onSelectCar) onSelectCar(id);
+    });
+  }
   if (btnGyro) btnGyro.addEventListener('click', () => onToggleGyro && onToggleGyro());
   if (btnWheel) btnWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
   if (btnMute) btnMute.addEventListener('click', () => onToggleMute && onToggleMute());
@@ -350,6 +369,27 @@ export function createHUD(callbacks) {
     if (startBestEl) startBestEl.textContent = text;
   }
 
+  function setCarDisplay(preset) {
+    if (!preset) return;
+    const isSVJ = preset.id === 'svj';
+    if (carState) carState.textContent = preset.shortName;
+    if (btnCar) btnCar.classList.toggle('car-svj-pill', isSVJ);
+    if (startBrandBadge) startBrandBadge.textContent = preset.badge;
+    if (tachBadgeEl) {
+      tachBadgeEl.textContent = preset.tachBadge;
+      tachBadgeEl.classList.toggle('svj-accent', isSVJ);
+    }
+    if (gearLabelEl) gearLabelEl.textContent = preset.transLabel;
+    if (pdkLabel) pdkLabel.textContent = preset.transLabel;
+
+    for (let i = 0; i < carCards.length; i++) {
+      const card = carCards[i];
+      const active = card.getAttribute('data-car') === preset.id;
+      card.classList.toggle('selected', active);
+      card.setAttribute('aria-pressed', String(active));
+    }
+  }
+
   function setTCSDisplay(enabled) {
     if (btnTcs) {
       btnTcs.classList.toggle('active', enabled);
@@ -541,6 +581,7 @@ export function createHUD(callbacks) {
     syncWheelConfigUI,
     updateWheelMonitor,
     setBestScore,
+    setCarDisplay,
     setTCSDisplay,
     setPDKDisplay,
     setCameraDisplay,

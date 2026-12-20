@@ -9,53 +9,122 @@ export const PLAYER_HALF_W = 0.96;
 export const PLAYER_HALF_L = 2.22;
 export const MAX_PLAYER_X = GUARDRAIL_X - PLAYER_HALF_W - 0.14; // 7.85m
 
-// Authentic 992 Porsche 911 GT3 RS 7-speed close-ratio PDK gear speeds (m/s at 9,000 RPM)
-// 1st: 68 km/h | 2nd: 112 km/h | 3rd: 155 km/h | 4th: 200 km/h | 5th: 244 km/h | 6th: 286 km/h | 7th: 326 km/h
 export const MAX_GEAR = 7;
-export const IDLE_RPM = 1000;
-export const REDLINE_RPM = 9000;
 
-const GEAR_TOP_SPEED = [0, 18.9, 31.1, 43.1, 55.6, 67.8, 79.4, 90.6];
-// Naturally-aspirated 4.0L flat-six torque multiplication per gear (crisp scream through all 7 gears to 325+ km/h!)
-const GEAR_ACCEL_MULT = [0, 1.48, 1.24, 1.08, 0.96, 0.86, 0.78, 0.72];
+// Playable Vehicle Presets (authentic drivetrain, gearing, shift timing, and redline)
+export const CAR_PRESETS = Object.freeze({
+  gt3rs: Object.freeze({
+    id: 'gt3rs',
+    name: 'Porsche 911 GT3 RS',
+    shortName: 'GT3 RS',
+    badge: '911 GT3 RS // 7-SPEED PDK • NO HESI',
+    tachBadge: 'GT3 RS // 7-PDK',
+    transLabel: 'PDK',
+    idleRpm: 1000,
+    redlineRpm: 9000,
+    upshiftRpmFull: 8920,
+    // 1st: 68 | 2nd: 112 | 3rd: 155 | 4th: 200 | 5th: 244 | 6th: 286 | 7th: 326 km/h
+    gearTopSpeed: [0, 18.9, 31.1, 43.1, 55.6, 67.8, 79.4, 90.6],
+    gearAccelMult: [0, 1.48, 1.24, 1.08, 0.96, 0.86, 0.78, 0.72],
+    baseAccelScale: 14.8,
+    aeroDragCoeff: 0.00086,
+    rollDragBase: 0.75,
+    rollDragSpeed: 0.011,
+    brakeDecel: 30.5, // PCCB carbon-ceramic track brakes
+    shiftCutDuration: 0.046, // 46ms lightning dual-clutch PDK snap
+    blipDuration: 0.14,
+    shiftPitchKick: -0.014,
+    steerRateOn: 12.2,
+    steerRateOff: 14.8,
+    lateralMaxOn: 13.1,
+    lateralMaxOff: 14.9,
+    lateralGripOn: 14.2,
+    lateralGripOff: 8.5,
+    launchSpeed: 20.5, // 74 km/h in 2nd
+    launchGear: 2,
+    overrunRpmMin: 5600,
+  }),
+  svj: Object.freeze({
+    id: 'svj',
+    name: 'Lamborghini Aventador SVJ',
+    shortName: 'SVJ V12',
+    badge: 'AVENTADOR SVJ // V12 GINTANI • 7-ISR',
+    tachBadge: 'SVJ V12 // GINTANI',
+    transLabel: 'ISR',
+    idleRpm: 1000,
+    redlineRpm: 8700, // Gintani tuned 6.5L NA V12 screaming to 8,700 RPM!
+    upshiftRpmFull: 8620,
+    // 1st: 84 | 2nd: 134 | 3rd: 182 | 4th: 232 | 5th: 278 | 6th: 322 | 7th: 362 km/h
+    gearTopSpeed: [0, 23.3, 37.2, 50.6, 64.4, 77.2, 89.4, 100.6],
+    gearAccelMult: [0, 1.62, 1.38, 1.20, 1.06, 0.95, 0.86, 0.78],
+    baseAccelScale: 15.6, // 770 HP V12 ferocious straight-line pull!
+    aeroDragCoeff: 0.00076,
+    rollDragBase: 0.76,
+    rollDragSpeed: 0.0105,
+    brakeDecel: 29.2,
+    shiftCutDuration: 0.082, // 82ms violent Corsa single-clutch ISR torque slam!
+    blipDuration: 0.185, // Loud F1 rev-match downshift bark!
+    shiftPitchKick: -0.032, // Visceral ISR chassis jolt on upshifts!
+    steerRateOn: 11.4,
+    steerRateOff: 13.8,
+    lateralMaxOn: 12.6,
+    lateralMaxOff: 14.4,
+    lateralGripOn: 13.8, // Haldex AWD + rear-wheel steering stability
+    lateralGripOff: 8.0,
+    launchSpeed: 23.5, // 85 km/h in 2nd
+    launchGear: 2,
+    overrunRpmMin: 4800, // Gintani loves shooting overrun pops even from midrange!
+  }),
+});
+
+export const CAR_IDS = Object.freeze(['gt3rs', 'svj']);
+
+// Keep named exports for compatibility
+export const IDLE_RPM = CAR_PRESETS.gt3rs.idleRpm;
+export const REDLINE_RPM = CAR_PRESETS.gt3rs.redlineRpm;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-export function createPhysics() {
+export function createPhysics(initialCarId = 'gt3rs') {
+  let activeCar = CAR_PRESETS[initialCarId] || CAR_PRESETS.gt3rs;
+
   const state = {
+    carId: activeCar.id,
     x: LANE_CENTERS[1],
     vx: 0,
-    speed: 34, // m/s (~122 km/h) initial menu cruise
-    speedKmh: 122,
+    speed: 36, // m/s initial menu cruise
+    speedKmh: 130,
     distance: 0,
     gear: 3,
-    pdkManual: false, // false = PDK AUTO (with paddle override), true = PDK MANUAL
-    rpm: 0.65, // normalized 0..1 (maps 1000..9000 RPM)
-    rpmValue: 6200, // exact RPM (1000..9000)
-    steerAngle: 0, // smoothed wheel steer (-1..1)
-    slipAngle: 0, // rear drift/yaw angle (rad)
-    yawVisual: 0, // combined visual heading (rad)
-    pitch: 0, // suspension pitch (rad; + squat, - nose dive)
-    roll: 0, // suspension body roll (rad)
+    pdkManual: false, // false = AUTO (with paddle override), true = MANUAL
+    rpm: 0.65, // normalized 0..1 across idleRpm..redlineRpm
+    rpmValue: 6200,
+    idleRpm: activeCar.idleRpm,
+    redlineRpm: activeCar.redlineRpm,
+    steerAngle: 0,
+    slipAngle: 0,
+    yawVisual: 0,
+    pitch: 0,
+    roll: 0,
     throttle: 0,
     brake: 0,
     handbrake: 0,
     tcsEnabled: true,
     tcsActive: false,
     drifting: false,
-    driftIntensity: 0, // 0..1
-    scrapeIntensity: 0, // 0..1
-    scrapeSide: 0, // -1 left, +1 right, 0 none
-    justShifted: false, // true on PDK upshift (used by audio + exhaust flames)
-    justDownshifted: false, // true on PDK rev-matched downshift blip
-    justLiftedOff: false, // true when snapping off high-RPM full throttle (overrun crackle)
-    onLimiter: false, // true when bouncing off 9,000 RPM spark-cut limiter
+    driftIntensity: 0,
+    scrapeIntensity: 0,
+    scrapeSide: 0,
+    justShifted: false, // true on upshift (PDK snap or ISR slam)
+    justDownshifted: false, // true on rev-matched downshift blip
+    justLiftedOff: false, // true when snapping off high-RPM throttle (overrun crackle/flames)
+    onLimiter: false,
     limiterPhase: 0,
-    shiftCutTimer: 0, // ~46ms dual-clutch ignition cut
-    blipTimer: 0, // ~135ms rev-match downshift throttle blip
-    manualOverrideTimer: 0, // briefly holds manually downshifted gear in PDK Auto
+    shiftCutTimer: 0,
+    blipTimer: 0,
+    manualOverrideTimer: 0,
     pendingManualUpshift: false,
     pendingManualDownshift: false,
     prevThrottle: 0,
@@ -67,20 +136,51 @@ export function createPhysics() {
     autopilotTimer: 2.0,
   };
 
+  function speedToRpmUnclamped(speed, gear) {
+    const top = activeCar.gearTopSpeed[gear] || activeCar.gearTopSpeed[1];
+    return activeCar.idleRpm + (speed / top) * (activeCar.redlineRpm - activeCar.idleRpm);
+  }
+
   function speedToRpmValue(speed, gear) {
-    const top = GEAR_TOP_SPEED[gear] || GEAR_TOP_SPEED[1];
-    const ratio = speed / top;
-    return clamp(IDLE_RPM + ratio * (REDLINE_RPM - IDLE_RPM), IDLE_RPM, REDLINE_RPM + 120);
+    return clamp(speedToRpmUnclamped(speed, gear), activeCar.idleRpm, activeCar.redlineRpm + 120);
+  }
+
+  function setCar(carId) {
+    const preset = CAR_PRESETS[carId];
+    if (!preset) return activeCar;
+    activeCar = preset;
+    state.carId = preset.id;
+    state.idleRpm = preset.idleRpm;
+    state.redlineRpm = preset.redlineRpm;
+    // Clamp current speed & recompute safe gear/RPM for smooth mid-session car swap
+    const maxTop = activeCar.gearTopSpeed[MAX_GEAR];
+    if (state.speed > maxTop) state.speed = maxTop;
+    let bestGear = 1;
+    for (let g = 1; g <= MAX_GEAR; g++) {
+      bestGear = g;
+      if (state.speed <= activeCar.gearTopSpeed[g] * 0.9) break;
+    }
+    state.gear = bestGear;
+    state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
+    state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
+    state.shiftCutTimer = 0;
+    state.blipTimer = 0;
+    state.onLimiter = false;
+    return activeCar;
+  }
+
+  function getCarPreset() {
+    return activeCar;
   }
 
   function resetForMenu() {
     state.x = LANE_CENTERS[1];
     state.vx = 0;
-    state.speed = 36; // ~130 km/h
+    state.speed = 36;
     state.speedKmh = 130;
     state.gear = 3;
-    state.rpmValue = speedToRpmValue(state.speed, state.gear);
-    state.rpm = clamp((state.rpmValue - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0, 1);
+    state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
+    state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
     state.steerAngle = 0;
     state.slipAngle = 0;
     state.yawVisual = 0;
@@ -112,11 +212,11 @@ export function createPhysics() {
   function resetForDrive() {
     state.x = LANE_CENTERS[2];
     state.vx = 0;
-    state.speed = 20.5; // Rolling 74 km/h highway launch in 2nd gear (~6,250 RPM ready to scream through 2->7!)
-    state.speedKmh = 74;
-    state.gear = 2;
-    state.rpmValue = speedToRpmValue(state.speed, state.gear);
-    state.rpm = clamp((state.rpmValue - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0, 1);
+    state.speed = activeCar.launchSpeed;
+    state.speedKmh = state.speed * 3.6;
+    state.gear = activeCar.launchGear;
+    state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
+    state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
     state.steerAngle = 0;
     state.slipAngle = 0;
     state.yawVisual = 0;
@@ -142,7 +242,7 @@ export function createPhysics() {
     state.prevThrottle = 0;
     state.crashed = false;
     state.crashSpinVel = 0;
-    state.topSpeedKmh = 74;
+    state.topSpeedKmh = state.speedKmh;
   }
 
   function setTCS(enabled) {
@@ -163,14 +263,13 @@ export function createPhysics() {
 
   function requestShiftUp() {
     if (state.crashed || state.gear >= MAX_GEAR) return false;
-    // Prevent bogging below 2,400 RPM in next gear
     const nextRpm = speedToRpmValue(state.speed, state.gear + 1);
-    if (nextRpm < 2400 && state.speed > 5) return false;
+    if (nextRpm < 2200 && state.speed > 5) return false;
     state.gear += 1;
-    state.rpmValue = nextRpm;
-    state.rpm = clamp((state.rpmValue - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0, 1);
+    state.rpmValue = clamp(nextRpm, activeCar.idleRpm, activeCar.redlineRpm);
+    state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
     state.pendingManualUpshift = true;
-    state.shiftCutTimer = 0.048; // 48ms dual-clutch PDK spark cut!
+    state.shiftCutTimer = activeCar.shiftCutDuration;
     state.blipTimer = 0;
     state.manualOverrideTimer = 2.0;
     return true;
@@ -178,15 +277,13 @@ export function createPhysics() {
 
   function requestShiftDown() {
     if (state.crashed || state.gear <= 1) return false;
-    // Real Porsche PDK over-rev protection: deny downshift if lower gear would exceed 9,100 RPM
-    const lowerTop = GEAR_TOP_SPEED[state.gear - 1];
-    const unclampedLowerRpm = IDLE_RPM + (state.speed / lowerTop) * (REDLINE_RPM - IDLE_RPM);
-    if (unclampedLowerRpm > REDLINE_RPM + 100) return false;
+    const unclampedLowerRpm = speedToRpmUnclamped(state.speed, state.gear - 1);
+    if (unclampedLowerRpm > activeCar.redlineRpm + 100) return false;
     state.gear -= 1;
-    state.rpmValue = clamp(unclampedLowerRpm + 380, IDLE_RPM, REDLINE_RPM);
-    state.rpm = clamp((state.rpmValue - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0, 1);
+    state.rpmValue = clamp(unclampedLowerRpm + 420, activeCar.idleRpm, activeCar.redlineRpm);
+    state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
     state.pendingManualDownshift = true;
-    state.blipTimer = 0.145; // Crisp GT3 RS rev-match throttle blip!
+    state.blipTimer = activeCar.blipDuration;
     state.shiftCutTimer = 0;
     state.manualOverrideTimer = 2.4;
     return true;
@@ -211,6 +308,8 @@ export function createPhysics() {
     state.scrapeIntensity = 0;
     state.scrapeSide = 0;
 
+    const rpmSpan = activeCar.redlineRpm - activeCar.idleRpm;
+
     if (state.crashed) {
       const decel = 26;
       state.speed = Math.max(0, state.speed - decel * dt);
@@ -231,8 +330,8 @@ export function createPhysics() {
       state.distance += state.speed * dt;
       state.wheelSpin += state.speed * dt * 2.8;
       state.speedKmh = state.speed * 3.6;
-      state.rpmValue = Math.max(IDLE_RPM, state.rpmValue - 7000 * dt);
-      state.rpm = clamp((state.rpmValue - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0, 1);
+      state.rpmValue = Math.max(activeCar.idleRpm, state.rpmValue - 7000 * dt);
+      state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / rpmSpan, 0, 1);
       state.throttle = 0;
       state.brake = 1;
       state.handbrake = 0;
@@ -266,8 +365,8 @@ export function createPhysics() {
       rawSteer = controls.steer;
     }
 
-    // Detect crisp lift-off from high-RPM throttle for GT3 RS exhaust overrun rasp
-    if (!autopilot && state.prevThrottle > 0.65 && throttle < 0.12 && state.rpmValue > 5800) {
+    // Detect crisp high-RPM throttle lift-off for exhaust overrun pops/flames
+    if (!autopilot && state.prevThrottle > 0.62 && throttle < 0.14 && state.rpmValue > activeCar.overrunRpmMin) {
       state.justLiftedOff = true;
     }
     state.prevThrottle = throttle;
@@ -276,11 +375,9 @@ export function createPhysics() {
     state.brake = brake;
     state.handbrake = handbrake;
 
-    // Smooth steering filter (razor-sharp GT3 RS front axle!)
-    const steerRate = state.tcsEnabled ? 12.2 : 14.8;
+    const steerRate = state.tcsEnabled ? activeCar.steerRateOn : activeCar.steerRateOff;
     state.steerAngle += (rawSteer - state.steerAngle) * Math.min(1, steerRate * dt);
 
-    // Tick PDK timers
     if (state.shiftCutTimer > 0) {
       state.shiftCutTimer = Math.max(0, state.shiftCutTimer - dt);
     }
@@ -292,19 +389,20 @@ export function createPhysics() {
     }
 
     const gearIdx = state.gear;
-    const gearTop = GEAR_TOP_SPEED[gearIdx];
+    const gearTop = activeCar.gearTopSpeed[gearIdx];
 
-    // Naturally-aspirated 4.0L flat-six power curve: crisp midrange, ferocious top-end surge from 6,000–9,000 RPM!
+    // Naturally-aspirated high-rev power curve (peaks fiercely toward redline!)
     const rpmNorm = state.rpm;
-    const naTorqueCurve = 0.72 + 0.28 * Math.sin(clamp(rpmNorm, 0, 1) * Math.PI * 0.82) + (rpmNorm > 0.62 ? (rpmNorm - 0.62) * 0.44 : 0);
-    const baseAccel = 14.8 * GEAR_ACCEL_MULT[gearIdx] * naTorqueCurve;
+    const naTorqueCurve =
+      0.72 +
+      0.28 * Math.sin(clamp(rpmNorm, 0, 1) * Math.PI * 0.82) +
+      (rpmNorm > 0.58 ? (rpmNorm - 0.58) * 0.45 : 0);
+    const baseAccel = activeCar.baseAccelScale * activeCar.gearAccelMult[gearIdx] * naTorqueCurve;
 
-    // GT3 RS aero drag balanced so 7th gear pulls strongly past 300+ km/h to 326 km/h at 9,000 RPM!
-    const aeroDrag = 0.00086 * state.speed * state.speed;
-    const rollDrag = 0.75 + 0.011 * state.speed;
+    const aeroDrag = activeCar.aeroDragCoeff * state.speed * state.speed;
+    const rollDrag = activeCar.rollDragBase + activeCar.rollDragSpeed * state.speed;
     const slipDrag = Math.abs(state.slipAngle) * state.speed * 0.28;
 
-    // TCS traction demand check
     let tcsPowerCut = 1.0;
     const rawSlipDemand =
       Math.abs(state.steerAngle) * (0.55 + throttle * 0.65) * clamp(state.speed / 36, 0.25, 1.35) +
@@ -319,7 +417,7 @@ export function createPhysics() {
     }
     state.tcsActive = tcsIntervening;
 
-    // Hard 9,000 RPM rev-limiter check (active in 7th at Vmax, or in PDK Manual at any gear redline)
+    // Hard redline spark-cut limiter (7th gear Vmax or Manual mode redline)
     const atGearRedline = state.speed >= gearTop * 0.996;
     const shouldBounceLimiter =
       atGearRedline &&
@@ -329,7 +427,7 @@ export function createPhysics() {
     state.onLimiter = shouldBounceLimiter;
     let limiterPowerMult = 1.0;
     if (shouldBounceLimiter) {
-      state.limiterPhase += dt * 17.5; // crisp ~17.5 Hz motorsport spark-cut bounce
+      state.limiterPhase += dt * (activeCar.id === 'svj' ? 19.5 : 17.5);
       limiterPowerMult = Math.sin(state.limiterPhase * Math.PI * 2) > 0 ? 0.12 : 0.0;
     } else {
       state.limiterPhase = 0;
@@ -340,89 +438,82 @@ export function createPhysics() {
       longAccel += throttle * baseAccel * tcsPowerCut * limiterPowerMult;
     }
     if (brake > 0.01) {
-      // Carbon-ceramic PCCB brakes — huge stopping authority!
-      longAccel -= brake * 30.0;
+      longAccel -= brake * activeCar.brakeDecel;
     }
     if (handbrake > 0.01) {
       longAccel -= handbrake * 12.0;
     }
-    // Engine braking is stronger in lower gears at high RPM
     const engineBrake = throttle < 0.05 ? (0.45 + rpmNorm * 1.35) : 0;
     longAccel -= aeroDrag + rollDrag + slipDrag + engineBrake;
 
     const prevSpeed = state.speed;
-    const maxSpeedCap = state.pdkManual ? gearTop : GEAR_TOP_SPEED[MAX_GEAR];
+    const maxSpeedCap = state.pdkManual ? gearTop : activeCar.gearTopSpeed[MAX_GEAR];
     state.speed = clamp(state.speed + longAccel * dt, 0, maxSpeedCap);
     const actualLongAccel = dt > 0.0001 ? (state.speed - prevSpeed) / dt : 0;
 
-    // ---- 7-Speed PDK Automatic Shift Logic (Instantaneous Dual-Clutch!) ----
+    // ---- 7-Speed Automatic Shift Logic (PDK Dual-Clutch vs ISR Corsa Single-Clutch) ----
     const coupledRpm = speedToRpmValue(state.speed, state.gear);
 
     if (!state.pdkManual) {
-      // Upshift right at 8,920 RPM under full gas, or lower (~5,600–7,400) when cruising lightly
       const upshiftRpm = autopilot
-        ? 6800
+        ? activeCar.redlineRpm * 0.74
         : throttle > 0.72
-          ? 8920
+          ? activeCar.upshiftRpmFull
           : throttle > 0.3
-            ? 7400
-            : 6000;
+            ? activeCar.redlineRpm * 0.81
+            : activeCar.redlineRpm * 0.66;
 
       if (
         state.gear < MAX_GEAR &&
         coupledRpm >= upshiftRpm &&
         throttle > 0.15 &&
-        (state.manualOverrideTimer <= 0 || coupledRpm >= 8940)
+        (state.manualOverrideTimer <= 0 || coupledRpm >= activeCar.upshiftRpmFull)
       ) {
         state.gear += 1;
         state.justShifted = true;
-        state.shiftCutTimer = 0.046; // 46ms lightning PDK dual-clutch snap!
+        state.shiftCutTimer = activeCar.shiftCutDuration;
         state.blipTimer = 0;
-        state.rpmValue = speedToRpmValue(state.speed, state.gear);
+        state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
       } else if (state.gear > 1) {
-        // Aggressive GT3 RS PDK sport downshift with rev-matched throttle blip!
-        const lowerGearRpm = speedToRpmValue(state.speed, state.gear - 1);
-        const downshiftThreshold = brake > 0.25 ? 5900 : throttle > 0.85 ? 5200 : 3700;
-        const safeCeiling = brake > 0.25 ? 8550 : 8150;
+        const lowerGearRpm = speedToRpmUnclamped(state.speed, state.gear - 1);
+        const downshiftThreshold = brake > 0.25 ? activeCar.redlineRpm * 0.66 : throttle > 0.85 ? activeCar.redlineRpm * 0.58 : activeCar.redlineRpm * 0.42;
+        const safeCeiling = brake > 0.25 ? activeCar.redlineRpm * 0.95 : activeCar.redlineRpm * 0.91;
         if (coupledRpm < downshiftThreshold && lowerGearRpm < safeCeiling) {
           state.gear -= 1;
           state.justDownshifted = true;
-          state.blipTimer = 0.135; // Automatic GT3 RS PDK downshift rev-match bark!
-          state.rpmValue = clamp(lowerGearRpm + 360, IDLE_RPM, REDLINE_RPM);
+          state.blipTimer = activeCar.blipDuration;
+          state.rpmValue = clamp(lowerGearRpm + 420, activeCar.idleRpm, activeCar.redlineRpm);
         }
       }
     }
 
-    // Smooth mechanically-locked RPM tracking (near-instant clutch lockup, plus blip & limiter bounce!)
+    // RPM tracking with rev-match blip peak & redline bounce
     let targetRpmVal = speedToRpmValue(state.speed, state.gear);
-
-    // Slight free-rev throttle flare when nearly stationary in 1st
     if (state.speed < 4 && throttle > 0.1) {
-      targetRpmVal = Math.max(targetRpmVal, IDLE_RPM + throttle * 3600);
+      targetRpmVal = Math.max(targetRpmVal, activeCar.idleRpm + throttle * 3800);
     }
-    // Slight wheelspin RPM surge when TCS is OFF and drifting hard
     if (!state.tcsEnabled && throttle > 0.5 && Math.abs(state.slipAngle) > 0.12) {
-      targetRpmVal = Math.min(REDLINE_RPM, targetRpmVal + 420);
+      targetRpmVal = Math.min(activeCar.redlineRpm, targetRpmVal + 420);
     }
-    // Downshift rev-match throttle blip peak
     if (state.blipTimer > 0) {
-      targetRpmVal = Math.min(REDLINE_RPM, targetRpmVal + (state.blipTimer / 0.14) * 520);
+      targetRpmVal = Math.min(activeCar.redlineRpm, targetRpmVal + (state.blipTimer / activeCar.blipDuration) * 580);
     }
-    // 9,000 RPM limiter stutter
     if (state.onLimiter) {
-      targetRpmVal = REDLINE_RPM - (limiterPowerMult > 0 ? 40 : 320);
+      targetRpmVal = activeCar.redlineRpm - (limiterPowerMult > 0 ? 40 : 340);
     }
 
-    // PDK dual-clutch snaps RPM almost instantaneously (very high follow rate!)
     const rpmFollowRate = state.justShifted || state.justDownshifted ? 60 : 28;
     state.rpmValue += (targetRpmVal - state.rpmValue) * Math.min(1, rpmFollowRate * dt);
-    state.rpmValue = clamp(state.rpmValue, IDLE_RPM, REDLINE_RPM);
-    state.rpm = clamp((state.rpmValue - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0, 1);
+    state.rpmValue = clamp(state.rpmValue, activeCar.idleRpm, activeCar.redlineRpm);
+    state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / rpmSpan, 0, 1);
 
-    // Lateral velocity & drift / slip physics (TCS ON vs TCS OFF)
+    // Lateral velocity & drift / slip physics
     const speedFactor = clamp(state.speed / 12, 0, 1);
-    const highSpeedAuthority = 1.0 - clamp((state.speed - 40) / 140, 0, 0.24);
-    const maxLateralSpeed = (state.tcsEnabled ? 13.0 : 14.8) * speedFactor * highSpeedAuthority;
+    const highSpeedAuthority = 1.0 - clamp((state.speed - 40) / 145, 0, 0.24);
+    const maxLateralSpeed =
+      (state.tcsEnabled ? activeCar.lateralMaxOn : activeCar.lateralMaxOff) *
+      speedFactor *
+      highSpeedAuthority;
 
     let targetSlip = 0;
     if (state.speed > 9) {
@@ -444,8 +535,8 @@ export function createPhysics() {
     const driftPush = state.tcsEnabled ? 0 : -state.slipAngle * 8.5 * speedFactor;
     const targetVx = state.steerAngle * maxLateralSpeed + driftPush;
     const lateralGrip = state.tcsEnabled
-      ? (handbrake > 0.1 ? 8.5 : 14.0)
-      : (handbrake > 0.1 ? 4.4 : 8.4);
+      ? (handbrake > 0.1 ? 8.5 : activeCar.lateralGripOn)
+      : (handbrake > 0.1 ? 4.4 : activeCar.lateralGripOff);
     state.vx += (targetVx - state.vx) * Math.min(1, lateralGrip * dt);
     state.x += state.vx * dt;
 
@@ -470,14 +561,13 @@ export function createPhysics() {
       state.slipAngle *= 0.45;
     }
 
-    // Visual heading, suspension roll & pitch (stiff GT3 RS motorsport chassis!)
+    // Visual heading, suspension roll & pitch (SVJ ISR has a stronger, brutal upshift torque jolt!)
     const headingFromVx = state.speed > 3 ? Math.atan2(-state.vx, state.speed * 1.15) : 0;
     state.yawVisual = clamp(headingFromVx + state.slipAngle * 0.85, -0.52, 0.52);
 
     const targetRoll = clamp(state.vx * 0.0075 + state.steerAngle * 0.028, -0.1, 0.1);
-    // Subtle crisp shift kick into suspension pitch on PDK upshift
-    const shiftKick = state.shiftCutTimer > 0 ? -0.014 : 0;
-    const targetPitch = clamp(actualLongAccel * 0.0022 + shiftKick, -0.052, 0.038);
+    const shiftKick = state.shiftCutTimer > 0 ? activeCar.shiftPitchKick : 0;
+    const targetPitch = clamp(actualLongAccel * 0.0022 + shiftKick, -0.055, 0.042);
     state.roll += (targetRoll - state.roll) * Math.min(1, 12 * dt);
     state.pitch += (targetPitch - state.pitch) * Math.min(1, 12 * dt);
 
@@ -499,6 +589,8 @@ export function createPhysics() {
 
   return {
     state,
+    setCar,
+    getCarPreset,
     resetForMenu,
     resetForDrive,
     setTCS,

@@ -346,6 +346,19 @@ body {
   color: var(--amber);
 }
 
+.hud-pill.car-svj-pill {
+  border-color: rgba(242, 180, 22, 0.65);
+  background: rgba(44, 34, 8, 0.78);
+}
+
+.hud-pill.car-svj-pill .pill-state {
+  color: #ffd046;
+}
+
+.tach-badge.svj-accent {
+  color: #ffd046;
+}
+
 .hud-pill.muted {
   opacity: 0.58;
 }
@@ -789,7 +802,85 @@ body {
   display: flex;
   justify-content: center;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 12px;
+}
+
+/* Garage Car Selector */
+.garage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.car-card {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, transform 0.08s ease;
+}
+
+.car-card:active {
+  transform: scale(0.97);
+}
+
+.car-card.selected.car-gt3 {
+  border-color: rgba(255, 30, 60, 0.8);
+  background: rgba(255, 30, 60, 0.16);
+  box-shadow: 0 0 22px rgba(255, 30, 60, 0.24);
+}
+
+.car-card.selected.car-svj {
+  border-color: rgba(242, 180, 22, 0.85);
+  background: rgba(242, 180, 22, 0.16);
+  box-shadow: 0 0 22px rgba(242, 180, 22, 0.26);
+}
+
+.car-swatch {
+  width: 10px;
+  align-self: stretch;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.swatch-gt3 {
+  background: linear-gradient(180deg, #ff3352, #a80d26);
+  box-shadow: 0 0 10px rgba(255, 30, 60, 0.65);
+}
+
+.swatch-svj {
+  background: linear-gradient(180deg, #ffe066, #d98c00);
+  box-shadow: 0 0 10px rgba(242, 180, 22, 0.65);
+}
+
+.car-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.car-card-name {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fff;
+}
+
+.car-card-spec {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
 }
 
 .meta-chip {
@@ -1280,6 +1371,19 @@ body {
 
   .brand-sub {
     display: none;
+  }
+
+  .garage-grid {
+    margin-top: 8px;
+    gap: 8px;
+  }
+
+  .car-card {
+    padding: 7px 9px;
+  }
+
+  .car-card-name {
+    font-size: 11px;
   }
 
   .stats-grid {

@@ -61,13 +61,17 @@
       </div>
 
       <div class="utility-cluster">
+        <button id="btn-car" class="hud-pill" type="button" title="Switch Car (V)">
+          <span class="pill-label">CAR</span>
+          <span id="car-state" class="pill-state">GT3 RS</span>
+        </button>
         <button id="btn-tcs" class="hud-pill active" type="button" aria-pressed="true" title="Traction Control (T)">
           <span class="pill-dot" id="tcs-dot"></span>
           <span class="pill-label">TCS</span>
           <span id="tcs-state" class="pill-state">ON</span>
         </button>
-        <button id="btn-pdk" class="hud-pill" type="button" aria-pressed="false" title="7-Speed PDK Mode (P) — E/Q or Paddles to Shift">
-          <span class="pill-label">PDK</span>
+        <button id="btn-pdk" class="hud-pill" type="button" aria-pressed="false" title="Transmission Mode (P) — E/Q or Paddles to Shift">
+          <span id="pdk-label" class="pill-label">PDK</span>
           <span id="pdk-state" class="pill-state">AUTO</span>
         </button>
         <button id="btn-cam" class="hud-pill" type="button" title="Switch Camera (C)">
@@ -112,11 +116,11 @@
         </div>
       </div>
 
-      <!-- Center: Digital Speedometer, 7-Speed PDK Gear & 9,000 RPM Tach -->
+      <!-- Center: Digital Speedometer, 7-Speed Gear & Live RPM Tach -->
       <div class="cluster-center">
         <div class="tach-frame">
           <div class="tach-meta">
-            <span class="tach-badge">GT3 RS // 7-PDK</span>
+            <span id="hud-tach-badge" class="tach-badge">GT3 RS // 7-PDK</span>
             <span id="hud-rpm-val" class="tach-rpm tabular">1,000 RPM</span>
           </div>
           <div class="tach-track">
@@ -125,7 +129,7 @@
           </div>
           <div class="speed-row">
             <div class="gear-box">
-              <span class="gear-label">PDK</span>
+              <span id="hud-gear-label" class="gear-label">PDK</span>
               <span id="hud-gear" class="gear-val tabular">1</span>
             </div>
             <div class="speed-box">
@@ -154,9 +158,27 @@
   <!-- Start / Title Overlay -->
   <section id="overlay-start" class="overlay visible" aria-label="Redline Start Screen">
     <div class="panel start-panel">
-      <div class="brand-badge">911 GT3 RS // 7-SPEED PDK &bull; NO HESI</div>
+      <div id="start-brand-badge" class="brand-badge">911 GT3 RS // 7-SPEED PDK &bull; NO HESI</div>
       <h1 class="brand-title">RED<span>LINE</span></h1>
       <p class="brand-sub">Weave through midnight traffic at 300+ KM/H. Chain razor-close near misses to multiply your score.</p>
+
+      <!-- Garage Car Selector -->
+      <div class="garage-grid" role="radiogroup" aria-label="Select Car">
+        <button id="car-opt-gt3rs" class="car-card selected car-gt3" type="button" data-car="gt3rs" aria-pressed="true">
+          <span class="car-swatch swatch-gt3"></span>
+          <span class="car-card-body">
+            <span class="car-card-name">PORSCHE 911 GT3 RS</span>
+            <span class="car-card-spec">4.0L FLAT-6 &bull; 7-PDK &bull; 9,000 RPM</span>
+          </span>
+        </button>
+        <button id="car-opt-svj" class="car-card car-svj" type="button" data-car="svj" aria-pressed="false">
+          <span class="car-swatch swatch-svj"></span>
+          <span class="car-card-body">
+            <span class="car-card-name">AVENTADOR SVJ V12</span>
+            <span class="car-card-spec">6.5L V12 GINTANI F1 &bull; 7-ISR &bull; 360+ KM/H</span>
+          </span>
+        </button>
+      </div>
 
       <div class="start-meta">
         <div class="meta-chip">
@@ -184,7 +206,7 @@
 
       <div class="controls-legend">
         <span><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS</span>
-        <span><b>Desktop &amp; Wheel:</b> USB Wheel + Pedals / Paddles &bull; WASD / Arrows &bull; E/Q Shift &bull; P PDK &bull; Space H-Brake &bull; C Cam &bull; T TCS</span>
+        <span><b>Desktop &amp; Wheel:</b> USB Wheel + Pedals / Paddles &bull; WASD &bull; E/Q Shift &bull; V Car &bull; P Auto/Man &bull; Space H-Brake &bull; C Cam &bull; T TCS</span>
       </div>
     </div>
   </section>

@@ -97,6 +97,7 @@ export function createInput(callbacks) {
   const {
     onFirstGesture,
     onCycleCamera,
+    onCycleCar,
     onToggleTCS,
     onTogglePDK,
     onShiftUp,
@@ -912,6 +913,8 @@ export function createInput(callbacks) {
     } else if (!e.repeat) {
       if (code === 'KeyC' && onCycleCamera) {
         onCycleCamera();
+      } else if (code === 'KeyV' && onCycleCar) {
+        onCycleCar();
       } else if (code === 'KeyT' && onToggleTCS) {
         onToggleTCS();
       } else if (code === 'KeyP' && onTogglePDK) {
