@@ -54,6 +54,7 @@ function createDefaultWheelConfig() {
     handbrake: { kind: 'auto', padIndex: -1, index: 0, rest: 0, active: 1 },
     shiftUp: { kind: 'auto', padIndex: -1, index: 5, rest: 0, active: 1 },
     shiftDown: { kind: 'auto', padIndex: -1, index: 4, rest: 0, active: 1 },
+    beams: { kind: 'auto', padIndex: -1, index: 8, rest: 0, active: 1 },
     camera: { kind: 'auto', padIndex: -1, index: 3, rest: 0, active: 1 },
     tcs: { kind: 'auto', padIndex: -1, index: 1, rest: 0, active: 1 },
   };
@@ -77,6 +78,7 @@ function loadWheelConfig() {
       handbrake: parsed.handbrake || def.handbrake,
       shiftUp: parsed.shiftUp || def.shiftUp,
       shiftDown: parsed.shiftDown || def.shiftDown,
+      beams: parsed.beams || def.beams,
       camera: parsed.camera || def.camera,
       tcs: parsed.tcs || def.tcs,
     };
@@ -98,6 +100,7 @@ export function createInput(callbacks) {
     onFirstGesture,
     onCycleCamera,
     onCycleCar,
+    onCycleBeams,
     onToggleTCS,
     onTogglePDK,
     onShiftUp,
@@ -114,6 +117,7 @@ export function createInput(callbacks) {
     brake: 0,
     handbrake: 0,
     steer: 0,
+    flashHeld: false,
     steerTouchActive: false,
     gyroEnabled: false,
     gamepadConnected: false,
@@ -138,6 +142,7 @@ export function createInput(callbacks) {
     handbrake: false,
     left: false,
     right: false,
+    flash: false,
   };
 
   // Gyroscope state
@@ -170,6 +175,7 @@ export function createInput(callbacks) {
   const prevBtnState = new Uint8Array(MAX_PADS * MAX_BTNS);
   let prevCamPressed = false;
   let prevTcsPressed = false;
+  let prevBeamsPressed = false;
   let prevShiftUpPressed = false;
   let prevShiftDownPressed = false;
   let prevStartPressed = false;
@@ -829,6 +835,13 @@ export function createInput(callbacks) {
     }
     prevShiftDownPressed = shiftDownNow;
 
+    const beamsNow = readActionButton(wheelConfig.beams, pads, 8);
+    if (beamsNow && !prevBeamsPressed && onCycleBeams) {
+      notifyGesture();
+      onCycleBeams();
+    }
+    prevBeamsPressed = beamsNow;
+
     const camNow = readActionButton(wheelConfig.camera, pads, 3);
     if (camNow && !prevCamPressed && onCycleCamera) {
       notifyGesture();
@@ -910,9 +923,13 @@ export function createInput(callbacks) {
       keys.right = true;
     } else if (code === 'Space') {
       keys.handbrake = true;
+    } else if (code === 'KeyF') {
+      keys.flash = true;
     } else if (!e.repeat) {
       if (code === 'KeyC' && onCycleCamera) {
         onCycleCamera();
+      } else if (code === 'KeyL' && onCycleBeams) {
+        onCycleBeams();
       } else if (code === 'KeyV' && onCycleCar) {
         onCycleCar();
       } else if (code === 'KeyT' && onToggleTCS) {
@@ -945,6 +962,8 @@ export function createInput(callbacks) {
       keys.right = false;
     } else if (code === 'Space') {
       keys.handbrake = false;
+    } else if (code === 'KeyF') {
+      keys.flash = false;
     }
 
     syncPedals();
@@ -961,6 +980,8 @@ export function createInput(callbacks) {
     keys.handbrake = false;
     keys.left = false;
     keys.right = false;
+    keys.flash = false;
+    controls.flashHeld = false;
     prevBtnState.fill(0);
     if (gasEl) gasEl.classList.remove('pressed');
     if (brakeEl) brakeEl.classList.remove('pressed');
@@ -977,6 +998,7 @@ export function createInput(callbacks) {
   function update(dt) {
     pollGamepads();
     syncPedals();
+    controls.flashHeld = keys.flash;
 
     if (gyroEnabled) {
       gyroFilteredSteer += (gyroRawSteer - gyroFilteredSteer) * Math.min(1, 14 * dt);

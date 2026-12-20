@@ -74,6 +74,11 @@
           <span id="pdk-label" class="pill-label">PDK</span>
           <span id="pdk-state" class="pill-state">AUTO</span>
         </button>
+        <button id="btn-beams" class="hud-pill" type="button" title="High Beams / Strobe Lights (L to cycle, hold F to flash)">
+          <span class="pill-dot beam-dot" id="beam-dot"></span>
+          <span class="pill-label">BEAMS</span>
+          <span id="beams-state" class="pill-state">LOW</span>
+        </button>
         <button id="btn-cam" class="hud-pill" type="button" title="Switch Camera (C)">
           <span class="pill-label">CAM</span>
           <span id="cam-state" class="pill-state">CHASE</span>
@@ -178,6 +183,13 @@
             <span class="car-card-spec">6.5L V12 GINTANI F1 &bull; 7-ISR &bull; 360+ KM/H</span>
           </span>
         </button>
+        <button id="car-opt-m3gtr" class="car-card car-m3" type="button" data-car="m3gtr" aria-pressed="false">
+          <span class="car-swatch swatch-m3"></span>
+          <span class="car-card-body">
+            <span class="car-card-name">BMW M3 GTR (E46)</span>
+            <span class="car-card-spec">4.0L P60B40 V8 &bull; 6-SEQ STRAIGHT-CUT WHINE</span>
+          </span>
+        </button>
       </div>
 
       <div class="start-meta">
@@ -205,8 +217,8 @@
       <div id="gyro-feedback" class="gyro-feedback" aria-live="polite"></div>
 
       <div class="controls-legend">
-        <span><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS</span>
-        <span><b>Desktop &amp; Wheel:</b> USB Wheel + Pedals / Paddles &bull; WASD &bull; E/Q Shift &bull; V Car &bull; P Auto/Man &bull; Space H-Brake &bull; C Cam &bull; T TCS</span>
+        <span><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS &bull; Top BEAMS / CAR</span>
+        <span><b>Desktop &amp; Wheel:</b> USB Wheel + Pedals / Paddles &bull; WASD &bull; L Beams / F Flash &bull; E/Q Shift &bull; V Car &bull; C Cam &bull; T TCS</span>
       </div>
     </div>
   </section>
@@ -325,6 +337,11 @@
           <span class="bind-name">PDK SHIFT -</span>
           <span id="bind-val-shiftDown" class="bind-badge">AUTO</span>
           <button class="btn-bind" type="button" data-bind="shiftDown">BIND</button>
+        </div>
+        <div class="bind-row">
+          <span class="bind-name">HIGH BEAMS</span>
+          <span id="bind-val-beams" class="bind-badge">AUTO</span>
+          <button class="btn-bind" type="button" data-bind="beams">BIND</button>
         </div>
         <div class="bind-row">
           <span class="bind-name">CAMERA BTN</span>

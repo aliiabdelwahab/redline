@@ -16,6 +16,7 @@ export function createHUD(callbacks) {
     onRestartDrive,
     onSelectCar,
     onCycleCar,
+    onCycleBeams,
     onRequestGyro,
     onToggleGyro,
     onToggleTCS,
@@ -63,6 +64,9 @@ export function createHUD(callbacks) {
   const btnPdk = document.getElementById('btn-pdk');
   const pdkLabel = document.getElementById('pdk-label');
   const pdkState = document.getElementById('pdk-state');
+
+  const btnBeams = document.getElementById('btn-beams');
+  const beamsState = document.getElementById('beams-state');
 
   const btnCam = document.getElementById('btn-cam');
   const camState = document.getElementById('cam-state');
@@ -120,6 +124,7 @@ export function createHUD(callbacks) {
     handbrake: document.getElementById('bind-val-handbrake'),
     shiftUp: document.getElementById('bind-val-shiftUp'),
     shiftDown: document.getElementById('bind-val-shiftDown'),
+    beams: document.getElementById('bind-val-beams'),
     camera: document.getElementById('bind-val-camera'),
     tcs: document.getElementById('bind-val-tcs'),
   };
@@ -153,6 +158,7 @@ export function createHUD(callbacks) {
   if (btnCar) btnCar.addEventListener('click', () => onCycleCar && onCycleCar());
   if (btnTcs) btnTcs.addEventListener('click', () => onToggleTCS && onToggleTCS());
   if (btnPdk) btnPdk.addEventListener('click', () => onTogglePDK && onTogglePDK());
+  if (btnBeams) btnBeams.addEventListener('click', () => onCycleBeams && onCycleBeams());
   if (btnCam) btnCam.addEventListener('click', () => onCycleCamera && onCycleCamera());
 
   for (let i = 0; i < carCards.length; i++) {
@@ -301,7 +307,7 @@ export function createHUD(callbacks) {
 
   function syncWheelConfigUI(cfg, listeningTarget) {
     if (!cfg) return;
-    const keys = ['steer', 'gas', 'brake', 'handbrake', 'shiftUp', 'shiftDown', 'camera', 'tcs'];
+    const keys = ['steer', 'gas', 'brake', 'handbrake', 'shiftUp', 'shiftDown', 'beams', 'camera', 'tcs'];
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if (bindBadges[k]) {
@@ -372,12 +378,17 @@ export function createHUD(callbacks) {
   function setCarDisplay(preset) {
     if (!preset) return;
     const isSVJ = preset.id === 'svj';
+    const isM3 = preset.id === 'm3gtr';
     if (carState) carState.textContent = preset.shortName;
-    if (btnCar) btnCar.classList.toggle('car-svj-pill', isSVJ);
+    if (btnCar) {
+      btnCar.classList.toggle('car-svj-pill', isSVJ);
+      btnCar.classList.toggle('car-m3-pill', isM3);
+    }
     if (startBrandBadge) startBrandBadge.textContent = preset.badge;
     if (tachBadgeEl) {
       tachBadgeEl.textContent = preset.tachBadge;
       tachBadgeEl.classList.toggle('svj-accent', isSVJ);
+      tachBadgeEl.classList.toggle('m3-accent', isM3);
     }
     if (gearLabelEl) gearLabelEl.textContent = preset.transLabel;
     if (pdkLabel) pdkLabel.textContent = preset.transLabel;
@@ -387,6 +398,14 @@ export function createHUD(callbacks) {
       const active = card.getAttribute('data-car') === preset.id;
       card.classList.toggle('selected', active);
       card.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  function setBeamDisplay(beamMode) {
+    if (beamsState) beamsState.textContent = beamMode;
+    if (btnBeams) {
+      btnBeams.classList.toggle('beams-high', beamMode === 'HIGH');
+      btnBeams.classList.toggle('beams-strobe', beamMode === 'STROBE');
     }
   }
 
@@ -582,6 +601,7 @@ export function createHUD(callbacks) {
     updateWheelMonitor,
     setBestScore,
     setCarDisplay,
+    setBeamDisplay,
     setTCSDisplay,
     setPDKDisplay,
     setCameraDisplay,

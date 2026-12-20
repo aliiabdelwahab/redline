@@ -160,6 +160,12 @@ function init() {
     hud.setCameraDisplay(label);
   }
 
+  function handleCycleBeams() {
+    audio.unlock();
+    const beamMode = sceneMgr.cycleBeamMode();
+    hud.setBeamDisplay(beamMode);
+  }
+
   function handleToggleMute() {
     audio.unlock();
     const muted = audio.toggleMute();
@@ -225,6 +231,7 @@ function init() {
     onFirstGesture: handleFirstGesture,
     onCycleCamera: handleCycleCamera,
     onCycleCar: handleCycleCar,
+    onCycleBeams: handleCycleBeams,
     onToggleTCS: handleToggleTCS,
     onTogglePDK: handleTogglePDK,
     onShiftUp: handleShiftUp,
@@ -240,6 +247,7 @@ function init() {
     onRestartDrive: startNewRun,
     onSelectCar: handleSelectCar,
     onCycleCar: handleCycleCar,
+    onCycleBeams: handleCycleBeams,
     onRequestGyro: handleRequestGyro,
     onToggleGyro: handleToggleGyro,
     onToggleTCS: handleToggleTCS,
@@ -268,6 +276,7 @@ function init() {
   physics.resetForMenu();
   traffic.reset(true);
   hud.setCarDisplay(physics.getCarPreset());
+  hud.setBeamDisplay(sceneMgr.getBeamMode());
   hud.setTCSDisplay(physics.state.tcsEnabled);
   hud.setPDKDisplay(physics.state.pdkManual);
   hud.setCameraDisplay(sceneMgr.getCameraMode());
@@ -303,8 +312,9 @@ function init() {
     // 2. Step vehicle physics
     const pState = physics.update(dt, controls, isMenu);
 
-    // 3. Step multi-lane traffic & near-miss scoring
-    const tRes = traffic.update(dt, pState, isPlaying);
+    // 3. Step multi-lane traffic & near-miss scoring (yield when high beams / strobe active)
+    const beamsActive = controls.flashHeld || sceneMgr.getBeamMode() !== 'LOW';
+    const tRes = traffic.update(dt, pState, isPlaying, beamsActive);
 
     if (isPlaying) {
       // Continuous high-speed flow score above 115 km/h (+25% bonus with TCS OFF)
@@ -332,9 +342,11 @@ function init() {
 
       if (pState.justShifted) {
         audio.playPDKUpshift(pState.rpm);
-        // Visceral Corsa single-clutch ISR shift punch on the Aventador SVJ!
+        // Visceral shift jolt: brutal ISR slam on SVJ, crisp dogbox snap on M3 GTR
         if (pState.carId === 'svj') {
           sceneMgr.addCameraShake(0.11);
+        } else if (pState.carId === 'm3gtr') {
+          sceneMgr.addCameraShake(0.06);
         }
       }
 
@@ -379,8 +391,8 @@ function init() {
     // 4. Update procedural audio
     audio.update(pState, isPlaying);
 
-    // 5. Render 3D night highway scene
-    sceneMgr.update(dt, pState);
+    // 5. Render 3D night highway scene (including LOW / HIGH / STROBE & F flash-to-pass)
+    sceneMgr.update(dt, pState, controls.flashHeld);
 
     // 6. Update cached HUD telemetry
     if (!isMenu) {

@@ -305,7 +305,7 @@ export function createTraffic(threeScene) {
     }
   }
 
-  function update(dt, physicsState, isPlaying) {
+  function update(dt, physicsState, isPlaying, beamsHighOrStrobe = false) {
     stepResult.collided = false;
     stepResult.impactSide = 0;
     stepResult.nearMissTriggered = false;
@@ -359,6 +359,41 @@ export function createTraffic(threeScene) {
         }
       }
       car.speed += (leadSpeed - car.speed) * Math.min(1, 4 * dt);
+
+      // "No Hesi" Autobahn courtesy: flashing HIGH beams or STROBE makes slower traffic ahead try to yield!
+      if (
+        isPlaying &&
+        beamsHighOrStrobe &&
+        !physicsState.crashed &&
+        car.laneChangeDir === 0 &&
+        car.zRel < -18 &&
+        car.zRel > -74 &&
+        Math.abs(car.x - pX) < 1.9 &&
+        pSpd > car.speed + 6
+      ) {
+        // Prefer yielding right first, else left
+        const prefDir = car.lane < LANE_COUNT - 1 ? 1 : -1;
+        const altDir = -prefDir;
+        const firstLane = car.lane + prefDir;
+        const secondLane = car.lane + altDir;
+        if (
+          firstLane >= 0 &&
+          firstLane < LANE_COUNT &&
+          isLaneClearAtZ(firstLane, car.zRel, 26, car) &&
+          !wouldBlockAllLanes(firstLane, car.zRel)
+        ) {
+          car.laneChangeDir = prefDir;
+          car.blinkTimer = 0.28;
+        } else if (
+          secondLane >= 0 &&
+          secondLane < LANE_COUNT &&
+          isLaneClearAtZ(secondLane, car.zRel, 26, car) &&
+          !wouldBlockAllLanes(secondLane, car.zRel)
+        ) {
+          car.laneChangeDir = altDir;
+          car.blinkTimer = 0.28;
+        }
+      }
 
       // Occasional signaled lane change when far enough ahead of the player
       if (isPlaying && !physicsState.crashed && car.zRel < -48 && car.zRel > -210) {

@@ -6,6 +6,7 @@ import {
 } from './physics.js';
 
 export const CAMERA_MODES = Object.freeze(['CHASE', 'HOOD', 'BUMPER']);
+export const BEAM_MODES = Object.freeze(['LOW', 'HIGH', 'STROBE']);
 
 // Pre-allocated camera working vectors (zero per-frame allocations)
 const _camPos = new THREE.Vector3();
@@ -474,6 +475,13 @@ function buildPlayerCoupe(glowTexWarm, glowTexRed) {
     tailSpriteL,
     tailSpriteR,
     rearGroundMat,
+    headlightSpot,
+    headlightBeam,
+    beamMat,
+    hlSpriteL,
+    hlSpriteR,
+    hlSpriteMat,
+    headlightMat,
     flameL,
     flameR,
   };
@@ -730,16 +738,17 @@ function buildAventadorSVJ(glowTexWarm, glowTexRed) {
   hlSpriteR.scale.set(0.95, 0.52, 1);
   bodyGroup.add(hlSpriteR);
 
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: glowTexWarm,
+    color: 0xd6f3ff,
+    transparent: true,
+    opacity: 0.25,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
   const headlightBeam = new THREE.Mesh(
     new THREE.PlaneGeometry(5.1, 24),
-    new THREE.MeshBasicMaterial({
-      map: glowTexWarm,
-      color: 0xd6f3ff,
-      transparent: true,
-      opacity: 0.25,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
+    beamMat
   );
   headlightBeam.rotation.x = -Math.PI / 2;
   headlightBeam.position.set(0, 0.04, -13.4);
@@ -860,6 +869,390 @@ function buildAventadorSVJ(glowTexWarm, glowTexRed) {
     tailSpriteL,
     tailSpriteR,
     rearGroundMat,
+    headlightSpot,
+    headlightBeam,
+    beamMat,
+    hlSpriteL,
+    hlSpriteR,
+    hlSpriteMat,
+    headlightMat,
+    flameL,
+    flameR,
+  };
+}
+
+function buildM3GTR(glowTexWarm, glowTexRed) {
+  const root = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  // Iconic NFS Most Wanted E46 M3 GTR: Titanium Silver Metallic + Electric Cobalt Blue Livery
+  const silverMat = new THREE.MeshStandardMaterial({
+    color: 0xd2dbe8,
+    emissive: 0x0b0f18,
+    roughness: 0.24,
+    metalness: 0.72,
+  });
+  const blueLiveryMat = new THREE.MeshStandardMaterial({
+    color: 0x1258e8,
+    emissive: 0x041236,
+    roughness: 0.26,
+    metalness: 0.62,
+  });
+  const carbonMat = new THREE.MeshStandardMaterial({
+    color: 0x10131c,
+    roughness: 0.42,
+    metalness: 0.56,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x080e1c,
+    roughness: 0.12,
+    metalness: 0.88,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x111318,
+    roughness: 0.82,
+    metalness: 0.08,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0xcfd9e8,
+    roughness: 0.24,
+    metalness: 0.9,
+  });
+  const caliperMat = new THREE.MeshBasicMaterial({ color: 0xff2240 });
+
+  const headlightMat = new THREE.MeshBasicMaterial({ color: 0xeef9ff });
+  const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xff1e38 });
+  const amberMat = new THREE.MeshBasicMaterial({ color: 0xff9b20 });
+  const brakeLightMat = new THREE.MeshBasicMaterial({ color: 0x550814 });
+
+  // Ground contact shadow
+  const shadowMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.38, 4.92),
+    new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    })
+  );
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.y = 0.025;
+  root.add(shadowMesh);
+
+  // Muscular E46 DTM widebody lower chassis
+  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.48, 4.44), silverMat);
+  lowerBody.position.set(0, 0.54, 0);
+  bodyGroup.add(lowerBody);
+
+  // Iconic Cobalt-Blue Racing Side Stripes & Flank Panels
+  const flankBlueGeo = new THREE.BoxGeometry(0.05, 0.28, 3.25);
+  const flankL = new THREE.Mesh(flankBlueGeo, blueLiveryMat);
+  flankL.position.set(-0.985, 0.47, 0.08);
+  bodyGroup.add(flankL);
+  const flankR = flankL.clone();
+  flankR.position.x = 0.985;
+  bodyGroup.add(flankR);
+
+  // Sculpted E46 vented race hood + twin blue livery racing stripes
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.18, 1.56), silverMat);
+  hood.position.set(0, 0.81, -1.32);
+  hood.rotation.x = 0.06;
+  bodyGroup.add(hood);
+
+  const hoodBlueGeo = new THREE.BoxGeometry(0.32, 0.04, 1.54);
+  const hoodBlueL = new THREE.Mesh(hoodBlueGeo, blueLiveryMat);
+  hoodBlueL.position.set(-0.62, 0.895, -1.32);
+  hoodBlueL.rotation.x = 0.06;
+  bodyGroup.add(hoodBlueL);
+  const hoodBlueR = hoodBlueL.clone();
+  hoodBlueR.position.x = 0.62;
+  bodyGroup.add(hoodBlueR);
+
+  // GTR V8 hood heat-extraction vents
+  const ventGeo = new THREE.BoxGeometry(0.36, 0.04, 0.48);
+  const ventL = new THREE.Mesh(ventGeo, carbonMat);
+  ventL.position.set(-0.34, 0.905, -1.16);
+  ventL.rotation.x = 0.06;
+  bodyGroup.add(ventL);
+  const ventR = ventL.clone();
+  ventR.position.x = 0.34;
+  bodyGroup.add(ventR);
+
+  // Classic boxy E46 coupe greenhouse & roof
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.48, 1.82), glassMat);
+  cabin.position.set(0, 1.03, 0.08);
+  bodyGroup.add(cabin);
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.065, 1.44), silverMat);
+  roof.position.set(0, 1.28, 0.08);
+  bodyGroup.add(roof);
+
+  const roofStripeGeo = new THREE.BoxGeometry(0.18, 0.07, 1.42);
+  const roofBlueL = new THREE.Mesh(roofStripeGeo, blueLiveryMat);
+  roofBlueL.position.set(-0.62, 1.28, 0.08);
+  bodyGroup.add(roofBlueL);
+  const roofBlueR = roofBlueL.clone();
+  roofBlueR.position.x = 0.62;
+  bodyGroup.add(roofBlueR);
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.06, 0.84), glassMat);
+  windshield.position.set(0, 1.06, -0.82);
+  windshield.rotation.x = 0.54;
+  bodyGroup.add(windshield);
+
+  const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.86), glassMat);
+  rearGlass.position.set(0, 1.06, 0.98);
+  rearGlass.rotation.x = -0.5;
+  bodyGroup.add(rearGlass);
+
+  // Classic flat E46 GTR trunk deck + blue side accent bands
+  const trunk = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 0.98), silverMat);
+  trunk.position.set(0, 0.84, 1.66);
+  bodyGroup.add(trunk);
+
+  const trunkBlueGeo = new THREE.BoxGeometry(0.32, 0.23, 0.96);
+  const trunkBlueL = new THREE.Mesh(trunkBlueGeo, blueLiveryMat);
+  trunkBlueL.position.set(-0.74, 0.84, 1.66);
+  bodyGroup.add(trunkBlueL);
+  const trunkBlueR = trunkBlueL.clone();
+  trunkBlueR.position.x = 0.74;
+  bodyGroup.add(trunkBlueR);
+
+  // DTM Front Splitter, BMW Twin Kidney Grille & Rear Diffuser
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.07, 0.44), carbonMat);
+  splitter.position.set(0, 0.27, -2.14);
+  bodyGroup.add(splitter);
+
+  const kidneyGeo = new THREE.BoxGeometry(0.28, 0.16, 0.08);
+  const kidneyL = new THREE.Mesh(kidneyGeo, carbonMat);
+  kidneyL.position.set(-0.2, 0.62, -2.21);
+  bodyGroup.add(kidneyL);
+  const kidneyR = kidneyL.clone();
+  kidneyR.position.x = 0.2;
+  bodyGroup.add(kidneyR);
+
+  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.19, 0.26), carbonMat);
+  diffuser.position.set(0, 0.34, 2.18);
+  bodyGroup.add(diffuser);
+
+  // Tall ALMS / DTM Carbon Rear Wing
+  const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.055, 0.34), carbonMat);
+  wingBlade.position.set(0, 1.24, 2.04);
+  wingBlade.rotation.x = 0.1;
+  bodyGroup.add(wingBlade);
+
+  const wingEndGeo = new THREE.BoxGeometry(0.04, 0.22, 0.38);
+  const wingEndL = new THREE.Mesh(wingEndGeo, blueLiveryMat);
+  wingEndL.position.set(-0.99, 1.22, 2.04);
+  bodyGroup.add(wingEndL);
+  const wingEndR = wingEndL.clone();
+  wingEndR.position.x = 0.99;
+  bodyGroup.add(wingEndR);
+
+  const strutGeo = new THREE.BoxGeometry(0.05, 0.34, 0.16);
+  const strutL = new THREE.Mesh(strutGeo, carbonMat);
+  strutL.position.set(-0.56, 1.07, 1.98);
+  bodyGroup.add(strutL);
+  const strutR = strutL.clone();
+  strutR.position.x = 0.56;
+  bodyGroup.add(strutR);
+
+  // Side mirrors
+  const mirrorGeo = new THREE.BoxGeometry(0.24, 0.1, 0.16);
+  const mirrorL = new THREE.Mesh(mirrorGeo, blueLiveryMat);
+  mirrorL.position.set(-0.98, 0.96, -0.54);
+  bodyGroup.add(mirrorL);
+  const mirrorR = mirrorL.clone();
+  mirrorR.position.x = 0.98;
+  bodyGroup.add(mirrorR);
+
+  // Motorsport dual exhausts + sequential shift flames
+  const exhaustGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.18, 12);
+  exhaustGeo.rotateX(Math.PI / 2);
+  const exhaustMat = new THREE.MeshStandardMaterial({ color: 0xbcc6d6, metalness: 0.9, roughness: 0.2 });
+  const tipL = new THREE.Mesh(exhaustGeo, exhaustMat);
+  tipL.position.set(-0.34, 0.31, 2.28);
+  bodyGroup.add(tipL);
+  const tipR = new THREE.Mesh(exhaustGeo, exhaustMat);
+  tipR.position.set(0.34, 0.31, 2.28);
+  bodyGroup.add(tipR);
+
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xff7b24,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const flameGeo = new THREE.ConeGeometry(0.12, 0.64, 8);
+  flameGeo.rotateX(Math.PI / 2);
+  const flameL = new THREE.Mesh(flameGeo, flameMat);
+  flameL.position.set(-0.34, 0.31, 2.62);
+  flameL.visible = false;
+  bodyGroup.add(flameL);
+  const flameR = new THREE.Mesh(flameGeo, flameMat);
+  flameR.position.set(0.34, 0.31, 2.62);
+  flameR.visible = false;
+  bodyGroup.add(flameR);
+
+  // Angel-Eye Headlights + Road Beam
+  const hlGeo = new THREE.BoxGeometry(0.46, 0.13, 0.08);
+  const hlL = new THREE.Mesh(hlGeo, headlightMat);
+  hlL.position.set(-0.66, 0.62, -2.21);
+  bodyGroup.add(hlL);
+  const hlR = new THREE.Mesh(hlGeo, headlightMat);
+  hlR.position.set(0.66, 0.62, -2.21);
+  bodyGroup.add(hlR);
+
+  const hlSpriteMat = new THREE.SpriteMaterial({
+    map: glowTexWarm,
+    color: 0xdff5ff,
+    transparent: true,
+    opacity: 0.74,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const hlSpriteL = new THREE.Sprite(hlSpriteMat);
+  hlSpriteL.position.set(-0.66, 0.62, -2.27);
+  hlSpriteL.scale.set(0.92, 0.56, 1);
+  bodyGroup.add(hlSpriteL);
+  const hlSpriteR = new THREE.Sprite(hlSpriteMat);
+  hlSpriteR.position.set(0.66, 0.62, -2.27);
+  hlSpriteR.scale.set(0.92, 0.56, 1);
+  bodyGroup.add(hlSpriteR);
+
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: glowTexWarm,
+    color: 0xd4f1ff,
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const headlightBeam = new THREE.Mesh(new THREE.PlaneGeometry(4.9, 22), beamMat);
+  headlightBeam.rotation.x = -Math.PI / 2;
+  headlightBeam.position.set(0, 0.04, -12.6);
+  root.add(headlightBeam);
+
+  const headlightSpot = new THREE.SpotLight(0xe4f5ff, 46, 64, Math.PI * 0.26, 0.62, 1.32);
+  headlightSpot.position.set(0, 0.78, -2.12);
+  headlightSpot.target.position.set(0, 0.2, -28);
+  root.add(headlightSpot);
+  root.add(headlightSpot.target);
+
+  // Classic E46 Red + Amber Rear Taillights & Brake Lights
+  const tlGeo = new THREE.BoxGeometry(0.54, 0.14, 0.07);
+  const tlL = new THREE.Mesh(tlGeo, tailLightMat);
+  tlL.position.set(-0.64, 0.72, 2.22);
+  bodyGroup.add(tlL);
+  const tlR = new THREE.Mesh(tlGeo, tailLightMat);
+  tlR.position.set(0.64, 0.72, 2.22);
+  bodyGroup.add(tlR);
+
+  const ambGeo = new THREE.BoxGeometry(0.32, 0.06, 0.075);
+  const ambL = new THREE.Mesh(ambGeo, amberMat);
+  ambL.position.set(-0.74, 0.81, 2.22);
+  bodyGroup.add(ambL);
+  const ambR = new THREE.Mesh(ambGeo, amberMat);
+  ambR.position.set(0.74, 0.81, 2.22);
+  bodyGroup.add(ambR);
+
+  const brakeGeo = new THREE.BoxGeometry(0.46, 0.14, 0.08);
+  const brakeL = new THREE.Mesh(brakeGeo, brakeLightMat);
+  brakeL.position.set(-0.64, 0.72, 2.23);
+  bodyGroup.add(brakeL);
+  const brakeR = new THREE.Mesh(brakeGeo, brakeLightMat);
+  brakeR.position.set(0.64, 0.72, 2.23);
+  bodyGroup.add(brakeR);
+
+  const brakeCenter = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.045, 0.05), brakeLightMat);
+  brakeCenter.position.set(0, 1.24, 0.78);
+  bodyGroup.add(brakeCenter);
+
+  const tailGlowMat = new THREE.SpriteMaterial({
+    map: glowTexRed,
+    color: 0xff1e3c,
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const tailSpriteL = new THREE.Sprite(tailGlowMat);
+  tailSpriteL.position.set(-0.64, 0.72, 2.3);
+  tailSpriteL.scale.set(1.15, 0.65, 1);
+  bodyGroup.add(tailSpriteL);
+  const tailSpriteR = new THREE.Sprite(tailGlowMat);
+  tailSpriteR.position.set(0.64, 0.72, 2.3);
+  tailSpriteR.scale.set(1.15, 0.65, 1);
+  bodyGroup.add(tailSpriteR);
+
+  const rearGroundMat = new THREE.MeshBasicMaterial({
+    map: glowTexRed,
+    color: 0xff1e3c,
+    transparent: true,
+    opacity: 0.18,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const rearGroundGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.6), rearGroundMat);
+  rearGroundGlow.rotation.x = -Math.PI / 2;
+  rearGroundGlow.position.set(0, 0.035, 3.3);
+  root.add(rearGroundGlow);
+
+  // 4 Wide Motorsport Wheels
+  const wheelTireGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.29, 16);
+  wheelTireGeo.rotateZ(Math.PI / 2);
+  const wheelRimGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.305, 10);
+  wheelRimGeo.rotateZ(Math.PI / 2);
+  const caliperGeo = new THREE.BoxGeometry(0.14, 0.18, 0.14);
+
+  const wheelPositions = [
+    { x: -0.95, y: 0.35, z: -1.36, front: true },
+    { x: 0.95, y: 0.35, z: -1.36, front: true },
+    { x: -0.97, y: 0.35, z: 1.38, front: false },
+    { x: 0.97, y: 0.35, z: 1.38, front: false },
+  ];
+
+  const steerPivots = [];
+  const spinMeshes = [];
+
+  for (let i = 0; i < wheelPositions.length; i++) {
+    const wp = wheelPositions[i];
+    const pivot = new THREE.Group();
+    pivot.position.set(wp.x, wp.y, wp.z);
+
+    const spinGroup = new THREE.Group();
+    spinGroup.add(new THREE.Mesh(wheelTireGeo, tireMat));
+    spinGroup.add(new THREE.Mesh(wheelRimGeo, rimMat));
+    pivot.add(spinGroup);
+
+    const caliper = new THREE.Mesh(caliperGeo, caliperMat);
+    caliper.position.set(wp.x > 0 ? -0.05 : 0.05, 0.02, 0.12);
+    pivot.add(caliper);
+
+    root.add(pivot);
+    spinMeshes.push(spinGroup);
+    if (wp.front) steerPivots.push(pivot);
+  }
+
+  return {
+    root,
+    bodyGroup,
+    steerPivots,
+    spinMeshes,
+    brakeLightMat,
+    tailGlowMat,
+    tailSpriteL,
+    tailSpriteR,
+    rearGroundMat,
+    headlightSpot,
+    headlightBeam,
+    beamMat,
+    hlSpriteL,
+    hlSpriteR,
+    hlSpriteMat,
+    headlightMat,
     flameL,
     flameR,
   };
@@ -1132,25 +1525,42 @@ export function createScene(canvas) {
   const cars = {
     gt3rs: buildPlayerCoupe(glowTexWarm, glowTexRed),
     svj: buildAventadorSVJ(glowTexWarm, glowTexRed),
+    m3gtr: buildM3GTR(glowTexWarm, glowTexRed),
   };
   scene.add(cars.gt3rs.root);
   scene.add(cars.svj.root);
+  scene.add(cars.m3gtr.root);
   cars.svj.root.visible = false;
+  cars.m3gtr.root.visible = false;
 
   let activeCarId = 'gt3rs';
   let playerCar = cars.gt3rs;
+  let beamModeIdx = 0; // 0 = LOW, 1 = HIGH, 2 = STROBE
+  let strobeClock = 0;
 
   function setCar(carId) {
-    const nextId = carId === 'svj' ? 'svj' : 'gt3rs';
+    const nextId = cars[carId] ? carId : 'gt3rs';
     activeCarId = nextId;
     cars.gt3rs.root.visible = nextId === 'gt3rs';
     cars.svj.root.visible = nextId === 'svj';
+    cars.m3gtr.root.visible = nextId === 'm3gtr';
     playerCar = cars[nextId];
     exhaustFlashTimer = 0;
     cars.gt3rs.flameL.visible = false;
     cars.gt3rs.flameR.visible = false;
     cars.svj.flameL.visible = false;
     cars.svj.flameR.visible = false;
+    cars.m3gtr.flameL.visible = false;
+    cars.m3gtr.flameR.visible = false;
+  }
+
+  function cycleBeamMode() {
+    beamModeIdx = (beamModeIdx + 1) % BEAM_MODES.length;
+    return BEAM_MODES[beamModeIdx];
+  }
+
+  function getBeamMode() {
+    return BEAM_MODES[beamModeIdx];
   }
 
   // ---- Pooled Sparks & High-Speed Edge Wind Streaks (zero allocations in loop) ----
@@ -1251,9 +1661,10 @@ export function createScene(canvas) {
     setTimeout(handleResize, 120);
   });
 
-  function update(dt, physicsState) {
+  function update(dt, physicsState, flashHeld = false) {
     const dist = physicsState.distance;
     const speed = physicsState.speed;
+    strobeClock += dt;
 
     // 1. Scroll wet night asphalt smoothly toward camera (+V increases offset.y)
     const metersPerRepeat = ROAD_LENGTH / 16;
@@ -1301,6 +1712,66 @@ export function createScene(canvas) {
     }
     for (let i = 0; i < playerCar.spinMeshes.length; i++) {
       playerCar.spinMeshes[i].rotation.x = -physicsState.wheelSpin;
+    }
+
+    // ---- Headlight Modes: LOW / HIGH BEAMS / RAPID WIG-WAG STROBE (+ F Flash-to-Pass!) ----
+    const baseBeamMode = BEAM_MODES[beamModeIdx];
+    const effectiveMode = flashHeld
+      ? baseBeamMode === 'LOW'
+        ? 'HIGH'
+        : 'STROBE'
+      : baseBeamMode;
+
+    if (effectiveMode === 'STROBE') {
+      // Aggressive alternating left/right tactical LED wig-wag highway strobes!
+      const phase = Math.floor(strobeClock * 26) % 4;
+      const leftFlash = phase === 0 || phase === 1;
+      const rightFlash = phase === 2 || phase === 3;
+      const subPulse = Math.floor(strobeClock * 52) % 2 === 0;
+
+      playerCar.headlightSpot.intensity = subPulse ? 185 : 35;
+      playerCar.headlightSpot.distance = 155;
+      playerCar.headlightSpot.angle = Math.PI * 0.34;
+      playerCar.headlightSpot.color.setHex(leftFlash ? 0xffffff : 0x72e6ff);
+
+      playerCar.beamMat.opacity = subPulse ? 0.62 : 0.14;
+      playerCar.beamMat.color.setHex(leftFlash ? 0xffffff : 0x72e6ff);
+      playerCar.headlightBeam.scale.set(1.55, 1.95, 1);
+
+      playerCar.hlSpriteL.scale.set(leftFlash && subPulse ? 2.45 : 0.75, leftFlash && subPulse ? 1.55 : 0.45, 1);
+      playerCar.hlSpriteR.scale.set(rightFlash && subPulse ? 2.45 : 0.75, rightFlash && subPulse ? 1.55 : 0.45, 1);
+      playerCar.hlSpriteMat.opacity = 1.0;
+      playerCar.headlightMat.color.setHex(subPulse ? 0xffffff : 0x8adfff);
+    } else if (effectiveMode === 'HIGH') {
+      // Blinding high-beam highway throw!
+      playerCar.headlightSpot.intensity = 148;
+      playerCar.headlightSpot.distance = 145;
+      playerCar.headlightSpot.angle = Math.PI * 0.33;
+      playerCar.headlightSpot.color.setHex(0xf4fbff);
+
+      playerCar.beamMat.opacity = 0.56;
+      playerCar.beamMat.color.setHex(0xebfbff);
+      playerCar.headlightBeam.scale.set(1.48, 1.85, 1);
+
+      playerCar.hlSpriteL.scale.set(2.05, 1.25, 1);
+      playerCar.hlSpriteR.scale.set(2.05, 1.25, 1);
+      playerCar.hlSpriteMat.opacity = 0.98;
+      playerCar.headlightMat.color.setHex(0xffffff);
+    } else {
+      // Crisp night low-beams
+      playerCar.headlightSpot.intensity = 46;
+      playerCar.headlightSpot.distance = 64;
+      playerCar.headlightSpot.angle = Math.PI * 0.26;
+      playerCar.headlightSpot.color.setHex(0xdff4ff);
+
+      playerCar.beamMat.opacity = 0.24;
+      playerCar.beamMat.color.setHex(0xcbeeff);
+      playerCar.headlightBeam.scale.set(1.0, 1.0, 1);
+
+      playerCar.hlSpriteL.scale.set(0.92, 0.55, 1);
+      playerCar.hlSpriteR.scale.set(0.92, 0.55, 1);
+      playerCar.hlSpriteMat.opacity = 0.74;
+      playerCar.headlightMat.color.setHex(0xeaf8ff);
     }
 
     // Brake light flare (on brake or handbrake)
@@ -1437,6 +1908,8 @@ export function createScene(canvas) {
     camera,
     renderer,
     setCar,
+    cycleBeamMode,
+    getBeamMode,
     update,
     emitSparks,
     addCameraShake,

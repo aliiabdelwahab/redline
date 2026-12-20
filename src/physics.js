@@ -20,6 +20,7 @@ export const CAR_PRESETS = Object.freeze({
     badge: '911 GT3 RS // 7-SPEED PDK • NO HESI',
     tachBadge: 'GT3 RS // 7-PDK',
     transLabel: 'PDK',
+    maxGear: 7,
     idleRpm: 1000,
     redlineRpm: 9000,
     upshiftRpmFull: 8920,
@@ -30,7 +31,7 @@ export const CAR_PRESETS = Object.freeze({
     aeroDragCoeff: 0.00086,
     rollDragBase: 0.75,
     rollDragSpeed: 0.011,
-    brakeDecel: 30.5, // PCCB carbon-ceramic track brakes
+    brakeDecel: 30.5,
     shiftCutDuration: 0.046, // 46ms lightning dual-clutch PDK snap
     blipDuration: 0.14,
     shiftPitchKick: -0.014,
@@ -51,35 +52,68 @@ export const CAR_PRESETS = Object.freeze({
     badge: 'AVENTADOR SVJ // V12 GINTANI • 7-ISR',
     tachBadge: 'SVJ V12 // GINTANI',
     transLabel: 'ISR',
+    maxGear: 7,
     idleRpm: 1000,
-    redlineRpm: 8700, // Gintani tuned 6.5L NA V12 screaming to 8,700 RPM!
+    redlineRpm: 8700,
     upshiftRpmFull: 8620,
     // 1st: 84 | 2nd: 134 | 3rd: 182 | 4th: 232 | 5th: 278 | 6th: 322 | 7th: 362 km/h
     gearTopSpeed: [0, 23.3, 37.2, 50.6, 64.4, 77.2, 89.4, 100.6],
     gearAccelMult: [0, 1.62, 1.38, 1.20, 1.06, 0.95, 0.86, 0.78],
-    baseAccelScale: 15.6, // 770 HP V12 ferocious straight-line pull!
+    baseAccelScale: 15.6,
     aeroDragCoeff: 0.00076,
     rollDragBase: 0.76,
     rollDragSpeed: 0.0105,
     brakeDecel: 29.2,
-    shiftCutDuration: 0.082, // 82ms violent Corsa single-clutch ISR torque slam!
-    blipDuration: 0.185, // Loud F1 rev-match downshift bark!
-    shiftPitchKick: -0.032, // Visceral ISR chassis jolt on upshifts!
+    shiftCutDuration: 0.082, // 82ms violent Corsa single-clutch ISR slam
+    blipDuration: 0.185,
+    shiftPitchKick: -0.032,
     steerRateOn: 11.4,
     steerRateOff: 13.8,
     lateralMaxOn: 12.6,
     lateralMaxOff: 14.4,
-    lateralGripOn: 13.8, // Haldex AWD + rear-wheel steering stability
+    lateralGripOn: 13.8,
     lateralGripOff: 8.0,
     launchSpeed: 23.5, // 85 km/h in 2nd
     launchGear: 2,
-    overrunRpmMin: 4800, // Gintani loves shooting overrun pops even from midrange!
+    overrunRpmMin: 4800,
+  }),
+  m3gtr: Object.freeze({
+    id: 'm3gtr',
+    name: 'BMW M3 GTR (E46)',
+    shortName: 'M3 GTR',
+    badge: 'BMW M3 GTR // P60B40 V8 • 6-SPEED DOGBOX',
+    tachBadge: 'M3 GTR // 6-SEQ',
+    transLabel: 'SEQ',
+    maxGear: 6,
+    idleRpm: 1150, // lumpy motorsport race-cam V8 idle!
+    redlineRpm: 8250, // P60B40 4.0L ALMS V8 redline!
+    upshiftRpmFull: 8160,
+    // Authentic 6-speed ALMS/DTM straight-cut motorsport dogbox ratios:
+    // 1st: 82 | 2nd: 128 | 3rd: 175 | 4th: 224 | 5th: 274 | 6th: 328 km/h
+    gearTopSpeed: [0, 22.8, 35.6, 48.6, 62.2, 76.1, 91.1],
+    gearAccelMult: [0, 1.54, 1.30, 1.13, 0.99, 0.88, 0.78],
+    baseAccelScale: 15.0,
+    aeroDragCoeff: 0.00084,
+    rollDragBase: 0.74,
+    rollDragSpeed: 0.0108,
+    brakeDecel: 31.0, // Lightweight 1,100 kg ALMS race-car braking!
+    shiftCutDuration: 0.056, // 56ms mechanical straight-cut sequential dogbox clunk!
+    blipDuration: 0.155,
+    shiftPitchKick: -0.022,
+    steerRateOn: 12.8, // Razor-sharp lightweight DTM front-engine RWD balance!
+    steerRateOff: 15.4,
+    lateralMaxOn: 13.4,
+    lateralMaxOff: 15.2,
+    lateralGripOn: 14.5,
+    lateralGripOff: 8.6,
+    launchSpeed: 21.5, // 77 km/h in 2nd
+    launchGear: 2,
+    overrunRpmMin: 5200,
   }),
 });
 
-export const CAR_IDS = Object.freeze(['gt3rs', 'svj']);
+export const CAR_IDS = Object.freeze(['gt3rs', 'svj', 'm3gtr']);
 
-// Keep named exports for compatibility
 export const IDLE_RPM = CAR_PRESETS.gt3rs.idleRpm;
 export const REDLINE_RPM = CAR_PRESETS.gt3rs.redlineRpm;
 
@@ -94,12 +128,13 @@ export function createPhysics(initialCarId = 'gt3rs') {
     carId: activeCar.id,
     x: LANE_CENTERS[1],
     vx: 0,
-    speed: 36, // m/s initial menu cruise
+    speed: 36,
     speedKmh: 130,
     distance: 0,
     gear: 3,
+    maxGear: activeCar.maxGear,
     pdkManual: false, // false = AUTO (with paddle override), true = MANUAL
-    rpm: 0.65, // normalized 0..1 across idleRpm..redlineRpm
+    rpm: 0.65,
     rpmValue: 6200,
     idleRpm: activeCar.idleRpm,
     redlineRpm: activeCar.redlineRpm,
@@ -117,9 +152,9 @@ export function createPhysics(initialCarId = 'gt3rs') {
     driftIntensity: 0,
     scrapeIntensity: 0,
     scrapeSide: 0,
-    justShifted: false, // true on upshift (PDK snap or ISR slam)
-    justDownshifted: false, // true on rev-matched downshift blip
-    justLiftedOff: false, // true when snapping off high-RPM throttle (overrun crackle/flames)
+    justShifted: false,
+    justDownshifted: false,
+    justLiftedOff: false,
     onLimiter: false,
     limiterPhase: 0,
     shiftCutTimer: 0,
@@ -137,7 +172,8 @@ export function createPhysics(initialCarId = 'gt3rs') {
   };
 
   function speedToRpmUnclamped(speed, gear) {
-    const top = activeCar.gearTopSpeed[gear] || activeCar.gearTopSpeed[1];
+    const g = clamp(gear, 1, activeCar.maxGear);
+    const top = activeCar.gearTopSpeed[g] || activeCar.gearTopSpeed[1];
     return activeCar.idleRpm + (speed / top) * (activeCar.redlineRpm - activeCar.idleRpm);
   }
 
@@ -150,13 +186,13 @@ export function createPhysics(initialCarId = 'gt3rs') {
     if (!preset) return activeCar;
     activeCar = preset;
     state.carId = preset.id;
+    state.maxGear = preset.maxGear;
     state.idleRpm = preset.idleRpm;
     state.redlineRpm = preset.redlineRpm;
-    // Clamp current speed & recompute safe gear/RPM for smooth mid-session car swap
-    const maxTop = activeCar.gearTopSpeed[MAX_GEAR];
+    const maxTop = activeCar.gearTopSpeed[activeCar.maxGear];
     if (state.speed > maxTop) state.speed = maxTop;
     let bestGear = 1;
-    for (let g = 1; g <= MAX_GEAR; g++) {
+    for (let g = 1; g <= activeCar.maxGear; g++) {
       bestGear = g;
       if (state.speed <= activeCar.gearTopSpeed[g] * 0.9) break;
     }
@@ -178,7 +214,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.vx = 0;
     state.speed = 36;
     state.speedKmh = 130;
-    state.gear = 3;
+    state.gear = Math.min(3, activeCar.maxGear);
     state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
     state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
     state.steerAngle = 0;
@@ -262,7 +298,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
   }
 
   function requestShiftUp() {
-    if (state.crashed || state.gear >= MAX_GEAR) return false;
+    if (state.crashed || state.gear >= activeCar.maxGear) return false;
     const nextRpm = speedToRpmValue(state.speed, state.gear + 1);
     if (nextRpm < 2200 && state.speed > 5) return false;
     state.gear += 1;
@@ -309,6 +345,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.scrapeSide = 0;
 
     const rpmSpan = activeCar.redlineRpm - activeCar.idleRpm;
+    const topGear = activeCar.maxGear;
 
     if (state.crashed) {
       const decel = 26;
@@ -365,7 +402,6 @@ export function createPhysics(initialCarId = 'gt3rs') {
       rawSteer = controls.steer;
     }
 
-    // Detect crisp high-RPM throttle lift-off for exhaust overrun pops/flames
     if (!autopilot && state.prevThrottle > 0.62 && throttle < 0.14 && state.rpmValue > activeCar.overrunRpmMin) {
       state.justLiftedOff = true;
     }
@@ -388,10 +424,10 @@ export function createPhysics(initialCarId = 'gt3rs') {
       state.manualOverrideTimer = Math.max(0, state.manualOverrideTimer - dt);
     }
 
-    const gearIdx = state.gear;
+    const gearIdx = clamp(state.gear, 1, topGear);
+    state.gear = gearIdx;
     const gearTop = activeCar.gearTopSpeed[gearIdx];
 
-    // Naturally-aspirated high-rev power curve (peaks fiercely toward redline!)
     const rpmNorm = state.rpm;
     const naTorqueCurve =
       0.72 +
@@ -417,17 +453,17 @@ export function createPhysics(initialCarId = 'gt3rs') {
     }
     state.tcsActive = tcsIntervening;
 
-    // Hard redline spark-cut limiter (7th gear Vmax or Manual mode redline)
     const atGearRedline = state.speed >= gearTop * 0.996;
     const shouldBounceLimiter =
       atGearRedline &&
       throttle > 0.15 &&
-      (gearIdx === MAX_GEAR || state.pdkManual);
+      (gearIdx === topGear || state.pdkManual);
 
     state.onLimiter = shouldBounceLimiter;
     let limiterPowerMult = 1.0;
     if (shouldBounceLimiter) {
-      state.limiterPhase += dt * (activeCar.id === 'svj' ? 19.5 : 17.5);
+      const limHz = activeCar.id === 'svj' ? 19.5 : activeCar.id === 'm3gtr' ? 16.0 : 17.5;
+      state.limiterPhase += dt * limHz;
       limiterPowerMult = Math.sin(state.limiterPhase * Math.PI * 2) > 0 ? 0.12 : 0.0;
     } else {
       state.limiterPhase = 0;
@@ -447,11 +483,11 @@ export function createPhysics(initialCarId = 'gt3rs') {
     longAccel -= aeroDrag + rollDrag + slipDrag + engineBrake;
 
     const prevSpeed = state.speed;
-    const maxSpeedCap = state.pdkManual ? gearTop : activeCar.gearTopSpeed[MAX_GEAR];
+    const maxSpeedCap = state.pdkManual ? gearTop : activeCar.gearTopSpeed[topGear];
     state.speed = clamp(state.speed + longAccel * dt, 0, maxSpeedCap);
     const actualLongAccel = dt > 0.0001 ? (state.speed - prevSpeed) / dt : 0;
 
-    // ---- 7-Speed Automatic Shift Logic (PDK Dual-Clutch vs ISR Corsa Single-Clutch) ----
+    // ---- Automatic Shift Logic (7-PDK, 7-ISR, or 6-Speed Sequential Dogbox) ----
     const coupledRpm = speedToRpmValue(state.speed, state.gear);
 
     if (!state.pdkManual) {
@@ -464,7 +500,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
             : activeCar.redlineRpm * 0.66;
 
       if (
-        state.gear < MAX_GEAR &&
+        state.gear < topGear &&
         coupledRpm >= upshiftRpm &&
         throttle > 0.15 &&
         (state.manualOverrideTimer <= 0 || coupledRpm >= activeCar.upshiftRpmFull)
@@ -487,7 +523,6 @@ export function createPhysics(initialCarId = 'gt3rs') {
       }
     }
 
-    // RPM tracking with rev-match blip peak & redline bounce
     let targetRpmVal = speedToRpmValue(state.speed, state.gear);
     if (state.speed < 4 && throttle > 0.1) {
       targetRpmVal = Math.max(targetRpmVal, activeCar.idleRpm + throttle * 3800);
@@ -540,7 +575,6 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.vx += (targetVx - state.vx) * Math.min(1, lateralGrip * dt);
     state.x += state.vx * dt;
 
-    // Guardrail contact & scrape handling
     if (state.x > MAX_PLAYER_X) {
       state.x = MAX_PLAYER_X;
       if (state.vx > 0.4) {
@@ -561,7 +595,6 @@ export function createPhysics(initialCarId = 'gt3rs') {
       state.slipAngle *= 0.45;
     }
 
-    // Visual heading, suspension roll & pitch (SVJ ISR has a stronger, brutal upshift torque jolt!)
     const headingFromVx = state.speed > 3 ? Math.atan2(-state.vx, state.speed * 1.15) : 0;
     state.yawVisual = clamp(headingFromVx + state.slipAngle * 0.85, -0.52, 0.52);
 
