@@ -1,4 +1,6 @@
 // Procedural 992 Porsche 911 GT3 RS 4.0L Flat-Six + 7-Speed PDK Web Audio Synth
+// Uses phase-locked custom PeriodicWave flat-six wavetables, combustion pulse AM,
+// VarioCam exhaust-valve harmonic crossfade, ITB intake roar, and 42ms PDK spark-cut shifts.
 // Unlocked safely on the first user gesture; zero per-frame node allocations.
 
 export function createAudio() {
@@ -8,31 +10,35 @@ export function createAudio() {
 
   // Persistent engine & cabin DSP nodes
   let masterGain = null;
-  let cutGain = null; // Dedicated spark-cut & rev-limiter gate (45ms PDK upshift cut!)
+  let cutGain = null; // 42ms PDK spark-cut & 9,000 RPM ignition-cut rev-limiter gate
   let engineBusGain = null;
   let engineLowpass = null;
+  let formantBoxer = null;
   let formantMid = null;
-  let formantHigh = null;
+  let formantTitanium = null;
 
-  // Flat-six harmonic oscillators (3rd order bank A/B, 6th order wail, 1.5x boxer thrum, 4.5x rasp, 9th order scream)
-  let oscBankA = null;
-  let oscBankB = null;
-  let osc6th = null;
-  let oscBoxerLow = null;
-  let oscRasp = null;
-  let oscScream = null;
-  let oscTransaxle = null;
+  // Phase-locked Flat-Six PeriodicWave oscillators (fundamental = 1.5x crank = 25 Hz -> 225 Hz)
+  // Harmonics inside the wavetable align strictly to 1.5x, 3x, 4.5x, 6x, 7.5x, 9x, 12x crank!
+  let oscBankL = null; // Left 3-cyl bank (warm boxer body + primary 3rd/6th order)
+  let oscBankR = null; // Right 3-cyl bank (micro-detuned opposing header phase beat)
+  let oscVarioCam = null; // High-RPM GT3 RS VarioCam scream wavetable (heavy 6th/9th/12th orders!)
+  let oscSubPulse = null; // Deep 3rd-order exhaust chest punch
+  let oscTransaxle = null; // Subtle motorsport PDK straight-cut gear whine
 
-  // Dynamic harmonic mix gains (VarioCam / exhaust valve progression up to 9,000 RPM)
-  let gainBankA = null;
-  let gainBankB = null;
-  let gain6th = null;
-  let gainBoxerLow = null;
-  let gainRasp = null;
-  let gainScream = null;
+  // Exhaust combustion pulse modulator (AM-modulates filtered noise at exact cylinder firing rate!)
+  let oscPulseLfo = null;
+  let pulseModDepth = null;
+  let pulseFilter = null;
+  let pulseGain = null;
+
+  // Dynamic harmonic crossfade gains
+  let gainBankL = null;
+  let gainBankR = null;
+  let gainVarioCam = null;
+  let gainSubPulse = null;
   let gainTransaxle = null;
 
-  // Individual Throttle Bodies (ITB) intake air snarl + tire screech + high-speed wind
+  // Noise buses (ITB intake roar + tire screech + aero wind)
   let noiseBuffer = null;
   let itbFilter = null;
   let itbGain = null;
@@ -45,13 +51,60 @@ export function createAudio() {
   let lastOverrunTime = 0;
   let pdkCutUntil = 0;
 
+  // Custom phase-locked Fourier wavetable for 4.0L Naturally-Aspirated Flat-Six (base = 1.5x crank)
+  // Index k corresponds to (k * 1.5) crank order:
+  // k=1 -> 1.5x (boxer pulse), k=2 -> 3.0x (primary firing), k=3 -> 4.5x (Porsche rasp),
+  // k=4 -> 6.0x (dominant flat-6 howl), k=6 -> 9.0x (scream), k=8 -> 12.0x (titanium ring)
+  function createBoxerBodyWave(audioCtx) {
+    const size = 16;
+    const real = new Float32Array(size);
+    const imag = new Float32Array(size);
+    // Warm muscular flat-6 spectrum with authentic 3rd/4.5th/6th order character
+    imag[1] = 0.24; // 1.5x boxer thrum
+    imag[2] = 1.0;  // 3.0x primary firing fundamental
+    imag[3] = 0.34; // 4.5x unmistakable Porsche flat-6 metallic rasp
+    imag[4] = 0.78; // 6.0x signature flat-6 howl
+    imag[5] = 0.16; // 7.5x mechanical grit
+    imag[6] = 0.42; // 9.0x race exhaust upper harmonic
+    imag[7] = 0.08;
+    imag[8] = 0.24; // 12.0x titanium shimmer
+    imag[10] = 0.12;
+    imag[12] = 0.08;
+    // Slight phase offset on odd harmonics for authentic acoustic bite
+    real[3] = 0.14;
+    real[4] = -0.18;
+    real[6] = 0.16;
+    return audioCtx.createPeriodicWave(real, imag, { disableNormalization: false });
+  }
+
+  // High-RPM 992 GT3 RS VarioCam / Open-Valve Titanium Scream wavetable (swells 5,500 -> 9,000 RPM!)
+  function createGT3ScreamWave(audioCtx) {
+    const size = 18;
+    const real = new Float32Array(size);
+    const imag = new Float32Array(size);
+    imag[2] = 0.45; // 3.0x
+    imag[3] = 0.38; // 4.5x Cup-car rasp
+    imag[4] = 1.0;  // 6.0x howling banshee core!
+    imag[5] = 0.22; // 7.5x
+    imag[6] = 0.88; // 9.0x soaring 9,000 RPM scream!
+    imag[8] = 0.56; // 12.0x center-exit titanium shriek!
+    imag[9] = 0.14;
+    imag[10] = 0.30;
+    imag[12] = 0.20;
+    imag[14] = 0.11;
+    real[4] = 0.22;
+    real[6] = -0.25;
+    real[8] = 0.18;
+    return audioCtx.createPeriodicWave(real, imag, { disableNormalization: false });
+  }
+
   function makeAsymmetricExhaustCurve() {
     const samples = 512;
     const curve = new Float32Array(samples);
     for (let i = 0; i < samples; i++) {
       const x = (i * 2) / samples - 1;
-      // Warm asymmetric titanium exhaust saturation (rich even + odd harmonics without harsh buzz)
-      const shaped = Math.tanh(x * 2.55 + 0.22 * x * x) - Math.tanh(0.22 * x * x) * 0.2;
+      // Smooth valve-open header saturation (rich harmonic density without harsh square clipping)
+      const shaped = Math.tanh(x * 2.8 + 0.26 * x * x) - Math.tanh(0.26 * x * x) * 0.18;
       curve[i] = shaped * 0.92;
     }
     return curve;
@@ -61,7 +114,6 @@ export function createAudio() {
     const length = audioCtx.sampleRate * 2;
     const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
     const data = buffer.getChannelData(0);
-    // Lightly pink-tilted noise for richer mechanical induction & exhaust bark
     let b0 = 0;
     let b1 = 0;
     let b2 = 0;
@@ -93,108 +145,115 @@ export function createAudio() {
     }
 
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -13;
-    compressor.knee.value = 16;
-    compressor.ratio.value = 6.5;
-    compressor.attack.value = 0.003;
-    compressor.release.value = 0.12;
+    compressor.threshold.value = -11;
+    compressor.knee.value = 14;
+    compressor.ratio.value = 7;
+    compressor.attack.value = 0.002;
+    compressor.release.value = 0.11;
 
     masterGain = ctx.createGain();
-    masterGain.gain.value = muted ? 0 : 0.78;
+    masterGain.gain.value = muted ? 0 : 0.85;
     masterGain.connect(compressor);
     compressor.connect(ctx.destination);
 
-    // ---- 992 GT3 RS Flat-Six Master Engine Chain ----
+    // ---- 992 GT3 RS Exhaust & Header Resonance Chain ----
     const exhaustShaper = ctx.createWaveShaper();
     exhaustShaper.curve = makeAsymmetricExhaustCurve();
     exhaustShaper.oversample = '2x';
 
-    // Titanium center-exit acoustic formants
+    // 3-band sculpted acoustic exhaust formants (gives authentic GT3 RS metallic pipe resonance)
+    formantBoxer = ctx.createBiquadFilter();
+    formantBoxer.type = 'peaking';
+    formantBoxer.frequency.value = 260;
+    formantBoxer.Q.value = 1.6;
+    formantBoxer.gain.value = 4.5;
+
     formantMid = ctx.createBiquadFilter();
     formantMid.type = 'peaking';
-    formantMid.frequency.value = 650;
-    formantMid.Q.value = 2.4;
-    formantMid.gain.value = 5.2;
+    formantMid.frequency.value = 760;
+    formantMid.Q.value = 2.5;
+    formantMid.gain.value = 6.0;
 
-    formantHigh = ctx.createBiquadFilter();
-    formantHigh.type = 'peaking';
-    formantHigh.frequency.value = 1580;
-    formantHigh.Q.value = 2.8;
-    formantHigh.gain.value = 5.5;
+    formantTitanium = ctx.createBiquadFilter();
+    formantTitanium.type = 'peaking';
+    formantTitanium.frequency.value = 1850;
+    formantTitanium.Q.value = 3.0;
+    formantTitanium.gain.value = 6.8;
 
     engineLowpass = ctx.createBiquadFilter();
     engineLowpass.type = 'lowpass';
-    engineLowpass.frequency.value = 520;
-    engineLowpass.Q.value = 1.6;
+    engineLowpass.frequency.value = 640;
+    engineLowpass.Q.value = 1.4;
 
-    // Dedicated ignition-cut gate for 45ms PDK upshifts & 9,000 RPM rev-limiter
+    // Dedicated ignition-cut gate for violent 42ms PDK upshifts & 9,000 RPM limiter
     cutGain = ctx.createGain();
     cutGain.gain.value = 1.0;
 
     engineBusGain = ctx.createGain();
     engineBusGain.gain.value = 0.001;
 
-    exhaustShaper.connect(formantMid);
-    formantMid.connect(formantHigh);
-    formantHigh.connect(engineLowpass);
+    exhaustShaper.connect(formantBoxer);
+    formantBoxer.connect(formantMid);
+    formantMid.connect(formantTitanium);
+    formantTitanium.connect(engineLowpass);
     engineLowpass.connect(cutGain);
     cutGain.connect(engineBusGain);
     engineBusGain.connect(masterGain);
 
-    // 1. Primary Firing Order (3rd order: 3 fires/rev) — Twin horizontally-opposed cylinder banks!
-    oscBankA = ctx.createOscillator();
-    oscBankA.type = 'sawtooth';
-    oscBankA.frequency.value = 50;
-    gainBankA = ctx.createGain();
-    gainBankA.gain.value = 0.38;
-    oscBankA.connect(gainBankA);
-    gainBankA.connect(exhaustShaper);
+    // Build custom phase-locked Flat-Six PeriodicWaves (fallback safely to sawtooth if mocked)
+    const hasPeriodicWave = typeof ctx.createPeriodicWave === 'function';
+    const boxerWave = hasPeriodicWave ? createBoxerBodyWave(ctx) : null;
+    const screamWave = hasPeriodicWave ? createGT3ScreamWave(ctx) : null;
 
-    oscBankB = ctx.createOscillator();
-    oscBankB.type = 'sawtooth';
-    oscBankB.frequency.value = 50.35;
-    gainBankB = ctx.createGain();
-    gainBankB.gain.value = 0.34;
-    oscBankB.connect(gainBankB);
-    gainBankB.connect(exhaustShaper);
+    // 1. Left Bank Flat-6 Oscillator (base = 1.5x crank; internal 2nd harmonic = 3x firing!)
+    oscBankL = ctx.createOscillator();
+    if (boxerWave && typeof oscBankL.setPeriodicWave === 'function') {
+      oscBankL.setPeriodicWave(boxerWave);
+    } else {
+      oscBankL.type = 'sawtooth';
+    }
+    oscBankL.frequency.value = 25;
+    gainBankL = ctx.createGain();
+    gainBankL.gain.value = 0.56;
+    oscBankL.connect(gainBankL);
+    gainBankL.connect(exhaustShaper);
 
-    // 2. Signature Flat-6 Upper Harmonic Wail (6th order: 100 Hz -> 900 Hz)
-    osc6th = ctx.createOscillator();
-    osc6th.type = 'sawtooth';
-    osc6th.frequency.value = 100;
-    gain6th = ctx.createGain();
-    gain6th.gain.value = 0.2;
-    osc6th.connect(gain6th);
-    gain6th.connect(exhaustShaper);
+    // 2. Right Bank Flat-6 Oscillator (micro-detuned opposing cylinder bank header resonance)
+    oscBankR = ctx.createOscillator();
+    if (boxerWave && typeof oscBankR.setPeriodicWave === 'function') {
+      oscBankR.setPeriodicWave(boxerWave);
+    } else {
+      oscBankR.type = 'sawtooth';
+    }
+    oscBankR.frequency.value = 25.12;
+    gainBankR = ctx.createGain();
+    gainBankR.gain.value = 0.48;
+    oscBankR.connect(gainBankR);
+    gainBankR.connect(exhaustShaper);
 
-    // 3. Boxer Half-Order Mechanical Thrum (1.5x crank: deep flat-6 idle & midrange punch)
-    oscBoxerLow = ctx.createOscillator();
-    oscBoxerLow.type = 'triangle';
-    oscBoxerLow.frequency.value = 25;
-    gainBoxerLow = ctx.createGain();
-    gainBoxerLow.gain.value = 0.36;
-    oscBoxerLow.connect(gainBoxerLow);
-    gainBoxerLow.connect(engineLowpass); // bypass shaper slightly for clean low-end punch
+    // 3. High-RPM VarioCam GT3 RS Scream Oscillator (crossfades aggressively 5,500 -> 9,000 RPM!)
+    oscVarioCam = ctx.createOscillator();
+    if (screamWave && typeof oscVarioCam.setPeriodicWave === 'function') {
+      oscVarioCam.setPeriodicWave(screamWave);
+    } else {
+      oscVarioCam.type = 'sawtooth';
+    }
+    oscVarioCam.frequency.value = 25;
+    gainVarioCam = ctx.createGain();
+    gainVarioCam.gain.value = 0.05;
+    oscVarioCam.connect(gainVarioCam);
+    gainVarioCam.connect(exhaustShaper);
 
-    // 4. Cup-Car Flat-6 Metallic Rasp (4.5x crank: distinctive Porsche off-harmonic bite!)
-    oscRasp = ctx.createOscillator();
-    oscRasp.type = 'triangle';
-    oscRasp.frequency.value = 75;
-    gainRasp = ctx.createGain();
-    gainRasp.gain.value = 0.14;
-    oscRasp.connect(gainRasp);
-    gainRasp.connect(exhaustShaper);
+    // 4. Clean 3rd-order low-end firing chest punch (bypasses waveshaper for tight weight)
+    oscSubPulse = ctx.createOscillator();
+    oscSubPulse.type = 'triangle';
+    oscSubPulse.frequency.value = 50;
+    gainSubPulse = ctx.createGain();
+    gainSubPulse.gain.value = 0.34;
+    oscSubPulse.connect(gainSubPulse);
+    gainSubPulse.connect(engineLowpass);
 
-    // 5. VarioCam 9th-Order High-RPM Titanium Banshee Scream (swells 6,000 -> 9,000 RPM!)
-    oscScream = ctx.createOscillator();
-    oscScream.type = 'triangle';
-    oscScream.frequency.value = 150;
-    gainScream = ctx.createGain();
-    gainScream.gain.value = 0.04;
-    oscScream.connect(gainScream);
-    gainScream.connect(exhaustShaper);
-
-    // 6. Subtle Motorsport PDK Transaxle / Gear Whine
+    // 5. Straight-cut motorsport PDK transaxle whine
     oscTransaxle = ctx.createOscillator();
     oscTransaxle.type = 'sine';
     oscTransaxle.frequency.value = 720;
@@ -203,26 +262,51 @@ export function createAudio() {
     oscTransaxle.connect(gainTransaxle);
     gainTransaxle.connect(masterGain);
 
-    oscBankA.start();
-    oscBankB.start();
-    osc6th.start();
-    oscBoxerLow.start();
-    oscRasp.start();
-    oscScream.start();
+    oscBankL.start();
+    oscBankR.start();
+    oscVarioCam.start();
+    oscSubPulse.start();
     oscTransaxle.start();
 
-    // ---- Shared Pre-Allocated Noise Buffer (ITB Intake + Tire Screech + Wind) ----
+    // ---- Shared Pre-Allocated Noise Buffer ----
     noiseBuffer = createNoiseBuffer(ctx);
 
-    // Individual Throttle Bodies (ITB) intake induction roar
+    // 6. Firing-Rate AM-Modulated Exhaust Gas Pulse Texture (organic physical exhaust rip!)
+    const pulseSrc = ctx.createBufferSource();
+    pulseSrc.buffer = noiseBuffer;
+    pulseSrc.loop = true;
+
+    pulseFilter = ctx.createBiquadFilter();
+    pulseFilter.type = 'bandpass';
+    pulseFilter.frequency.value = 720;
+    pulseFilter.Q.value = 1.9;
+
+    pulseGain = ctx.createGain();
+    pulseGain.gain.value = 0.0;
+
+    oscPulseLfo = ctx.createOscillator();
+    oscPulseLfo.type = 'sine';
+    oscPulseLfo.frequency.value = 50; // tracks exact 3rd-order cylinder firing rate!
+    pulseModDepth = ctx.createGain();
+    pulseModDepth.gain.value = 0.05;
+    oscPulseLfo.connect(pulseModDepth);
+    pulseModDepth.connect(pulseGain.gain);
+    oscPulseLfo.start();
+
+    pulseSrc.connect(pulseFilter);
+    pulseFilter.connect(pulseGain);
+    pulseGain.connect(cutGain);
+    pulseSrc.start();
+
+    // 7. Individual Throttle Bodies (ITB) intake induction snarl behind cabin
     const itbSrc = ctx.createBufferSource();
     itbSrc.buffer = noiseBuffer;
     itbSrc.loop = true;
 
     itbFilter = ctx.createBiquadFilter();
     itbFilter.type = 'bandpass';
-    itbFilter.frequency.value = 820;
-    itbFilter.Q.value = 2.1;
+    itbFilter.frequency.value = 960;
+    itbFilter.Q.value = 2.4;
 
     itbGain = ctx.createGain();
     itbGain.gain.value = 0;
@@ -278,7 +362,7 @@ export function createAudio() {
   function setMuted(isMuted) {
     muted = Boolean(isMuted);
     if (ctx && masterGain) {
-      masterGain.gain.setTargetAtTime(muted ? 0 : 0.78, ctx.currentTime, 0.04);
+      masterGain.gain.setTargetAtTime(muted ? 0 : 0.85, ctx.currentTime, 0.04);
     }
   }
 
@@ -302,199 +386,203 @@ export function createAudio() {
     const now = ctx.currentTime;
     const rpmVal = physicsState.rpmValue || 1000 + physicsState.rpm * 8000;
     const rpmNorm = physicsState.rpm; // 0..1 across 1,000..9,000 RPM
-    const blipBoost = physicsState.blipTimer > 0 ? Math.min(1, physicsState.blipTimer / 0.12) : 0;
-    const load = Math.max(physicsState.throttle, blipBoost * 0.92);
+    const blipBoost = physicsState.blipTimer > 0 ? Math.min(1, physicsState.blipTimer / 0.13) : 0;
+    const load = Math.max(physicsState.throttle, blipBoost);
     const speed = physicsState.speed;
 
-    // Quiet menu cruise vs visceral full cockpit sound during live drive
-    const modeScale = isPlaying ? 1.0 : 0.26;
+    const modeScale = isPlaying ? 1.0 : 0.25;
 
-    // Exact 4.0L Flat-Six crankshaft & harmonic frequencies (1,000 -> 9,000 RPM)
-    const fCrank = rpmVal / 60; // 16.67 Hz .. 150 Hz
-    const f3rd = fCrank * 3.0; // 50 Hz .. 450 Hz (primary firing fundamental)
+    // Exact 4.0L Flat-Six crankshaft frequencies (1,000 -> 9,000 RPM)
+    const fCrank = rpmVal / 60; // 16.67 Hz .. 150.0 Hz
+    const fBase = fCrank * 1.5; // 25.0 Hz .. 225.0 Hz (PeriodicWave fundamental; h2=3x=450Hz, h4=6x=900Hz, h6=9x=1350Hz!)
+    const f3rd = fCrank * 3.0;  // 50.0 Hz .. 450.0 Hz (cylinder firing rate)
 
-    // Tiny opposing cylinder-bank beat detune (~0.6%) creates authentic live boxer shimmer!
-    oscBankA.frequency.setTargetAtTime(f3rd, now, 0.018);
-    oscBankB.frequency.setTargetAtTime(f3rd * 1.0065, now, 0.018);
-    osc6th.frequency.setTargetAtTime(fCrank * 6.0, now, 0.018);
-    oscBoxerLow.frequency.setTargetAtTime(fCrank * 1.5, now, 0.022);
-    oscRasp.frequency.setTargetAtTime(fCrank * 4.5, now, 0.018);
-    oscScream.frequency.setTargetAtTime(fCrank * 9.0, now, 0.016);
+    // Ultra-snappy frequency tracking (14ms) so PDK instant gear drops & rev-match blips sound razor-sharp!
+    oscBankL.frequency.setTargetAtTime(fBase, now, 0.014);
+    oscBankR.frequency.setTargetAtTime(fBase * 1.0055, now, 0.014);
+    oscVarioCam.frequency.setTargetAtTime(fBase * 0.9985, now, 0.014);
+    oscSubPulse.frequency.setTargetAtTime(f3rd, now, 0.016);
+    oscPulseLfo.frequency.setTargetAtTime(f3rd, now, 0.016);
 
-    // VarioCam & Active Exhaust Valve progression (opens violently above 4,800 & 6,500 RPM!)
-    const valveOpen = Math.max(0, Math.min(1, (rpmVal - 4000) / 2600));
-    const screamZone = Math.max(0, Math.min(1, (rpmVal - 5800) / 3000));
+    // Dramatic VarioCam & Exhaust Valve progression (snaps open above 4,500 & screams 6,000 -> 9,000 RPM!)
+    const valveOpen = Math.max(0, Math.min(1, (rpmVal - 4200) / 2200));
+    const screamZone = Math.max(0, Math.min(1, (rpmVal - 5600) / 3200));
 
-    gainBankA.gain.setTargetAtTime(0.36 - screamZone * 0.05, now, 0.03);
-    gainBankB.gain.setTargetAtTime(0.32 + valveOpen * 0.06, now, 0.03);
-    // 6th order & 9th order surge for that iconic 9,000 RPM GT3 RS wail!
-    gain6th.gain.setTargetAtTime(0.14 + valveOpen * 0.18 + screamZone * 0.16, now, 0.025);
-    gainBoxerLow.gain.setTargetAtTime(0.38 - screamZone * 0.18, now, 0.035);
-    gainRasp.gain.setTargetAtTime(0.11 + load * 0.09 + valveOpen * 0.07, now, 0.025);
-    gainScream.gain.setTargetAtTime(0.02 + screamZone * screamZone * (0.22 + load * 0.14), now, 0.02);
+    gainBankL.gain.setTargetAtTime(0.56 - screamZone * 0.14, now, 0.025);
+    gainBankR.gain.setTargetAtTime(0.46 + valveOpen * 0.08 - screamZone * 0.1, now, 0.025);
+    // VarioCam GT3 RS screaming wavetable erupts above 5,600 RPM!
+    gainVarioCam.gain.setTargetAtTime(0.06 + valveOpen * 0.22 + screamZone * (0.48 + load * 0.28), now, 0.02);
+    gainSubPulse.gain.setTargetAtTime(0.36 - screamZone * 0.18, now, 0.03);
 
-    // Titanium acoustic formant sweep & throttle lowpass opening
-    formantMid.frequency.setTargetAtTime(580 + rpmNorm * 340, now, 0.04);
-    formantHigh.frequency.setTargetAtTime(1320 + rpmNorm * 880, now, 0.04);
-    formantHigh.gain.setTargetAtTime(3.5 + valveOpen * 4.2 + screamZone * 2.5, now, 0.04);
+    // Titanium exhaust formants & valve-open lowpass
+    formantMid.frequency.setTargetAtTime(640 + rpmNorm * 480, now, 0.03);
+    formantTitanium.frequency.setTargetAtTime(1480 + rpmNorm * 1150, now, 0.03);
+    formantTitanium.gain.setTargetAtTime(4.0 + valveOpen * 4.5 + screamZone * 4.0, now, 0.03);
 
-    const cutoff = 420 + rpmNorm * 2200 + load * 1650 + screamZone * 1100;
-    engineLowpass.frequency.setTargetAtTime(cutoff, now, 0.025);
+    const cutoff = 520 + rpmNorm * 2800 + load * 2200 + screamZone * 1800;
+    engineLowpass.frequency.setTargetAtTime(cutoff, now, 0.02);
 
-    // Individual Throttle Bodies (ITB) intake air roar behind the cabin
-    itbFilter.frequency.setTargetAtTime(540 + rpmNorm * 1380 + load * 420, now, 0.025);
+    // Physical exhaust combustion air-pulse rip (AM-modulated at cylinder firing rate!)
+    pulseFilter.frequency.setTargetAtTime(460 + rpmNorm * 1450 + load * 520, now, 0.02);
+    const pulseAmt = physicsState.crashed
+      ? 0
+      : (0.04 + load * 0.12 + screamZone * 0.09 + blipBoost * 0.14) * modeScale;
+    pulseGain.gain.setTargetAtTime(pulseAmt, now, 0.02);
+    pulseModDepth.gain.setTargetAtTime(pulseAmt * 0.85, now, 0.02);
+
+    // Individual Throttle Bodies (ITB) intake snarl
+    itbFilter.frequency.setTargetAtTime(680 + rpmNorm * 1650 + load * 520, now, 0.02);
     const itbLevel = physicsState.crashed
       ? 0
-      : (load * (0.045 + rpmNorm * 0.11 + valveOpen * 0.06) + blipBoost * 0.14) * modeScale;
-    itbGain.gain.setTargetAtTime(itbLevel, now, 0.02);
+      : (load * (0.06 + rpmNorm * 0.14 + valveOpen * 0.08) + blipBoost * 0.18) * modeScale;
+    itbGain.gain.setTargetAtTime(itbLevel, now, 0.018);
 
-    // Subtle straight-cut PDK transaxle whine scaling with road speed
-    oscTransaxle.frequency.setTargetAtTime(540 + speed * 27.5, now, 0.04);
+    // Motorsport PDK straight-cut transaxle whine
+    oscTransaxle.frequency.setTargetAtTime(580 + speed * 29.0, now, 0.035);
     const whineLevel =
       isPlaying && !physicsState.crashed
-        ? Math.min(0.022, (speed / 88) * (0.008 + load * 0.014))
+        ? Math.min(0.028, (speed / 88) * (0.01 + load * 0.018))
         : 0;
-    gainTransaxle.gain.setTargetAtTime(whineLevel, now, 0.05);
+    gainTransaxle.gain.setTargetAtTime(whineLevel, now, 0.04);
 
     // 9,000 RPM spark-cut rev-limiter stutter (yields to scheduled PDK upshift spark-cut window)
     if (now >= pdkCutUntil) {
       if (physicsState.onLimiter && isPlaying) {
         const sparkOn = Math.sin(physicsState.limiterPhase * Math.PI * 2) > 0;
-        cutGain.gain.setTargetAtTime(sparkOn ? 1.0 : 0.16, now, 0.004);
+        cutGain.gain.setTargetAtTime(sparkOn ? 1.0 : 0.12, now, 0.003);
       } else {
-        cutGain.gain.setTargetAtTime(1.0, now, 0.015);
+        cutGain.gain.setTargetAtTime(1.0, now, 0.012);
       }
     }
 
+    // Confident cockpit presence so the 911 GT3 RS flat-six dominates the mix!
     const targetEngGain = physicsState.crashed
       ? 0.03
-      : (0.095 + load * 0.125 + rpmNorm * 0.095 + screamZone * 0.045) * modeScale;
-    engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.03);
+      : (0.14 + load * 0.18 + rpmNorm * 0.14 + screamZone * 0.08) * modeScale;
+    engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.025);
 
     // Tire screech during drift or handbrake slip
-    const screechAmt = isPlaying && !physicsState.crashed ? physicsState.driftIntensity * 0.15 : 0;
+    const screechAmt = isPlaying && !physicsState.crashed ? physicsState.driftIntensity * 0.14 : 0;
     screechFilter.frequency.setTargetAtTime(1180 + physicsState.driftIntensity * 520, now, 0.06);
     screechGain.gain.setTargetAtTime(screechAmt, now, 0.05);
 
-    // High-speed aerodynamic wind rush above ~110 km/h
-    const speedNorm = Math.max(0, (speed - 28) / 62);
-    const windAmt = isPlaying ? speedNorm * speedNorm * 0.13 : 0.012;
-    windFilter.frequency.setTargetAtTime(360 + speedNorm * 920, now, 0.08);
+    // High-speed aerodynamic wind rush above ~120 km/h (kept subtle below engine scream)
+    const speedNorm = Math.max(0, (speed - 32) / 60);
+    const windAmt = isPlaying ? speedNorm * speedNorm * 0.1 : 0.01;
+    windFilter.frequency.setTargetAtTime(380 + speedNorm * 880, now, 0.08);
     windGain.gain.setTargetAtTime(windAmt, now, 0.08);
   }
 
-  // Razor-sharp 45ms Porsche 7-speed PDK dual-clutch upshift ignition-cut "CRACK / BRAP"
-  function playPDKUpshift(rpmNorm = 0.9) {
+  // Unmistakable violent 42ms 992 GT3 RS PDK dual-clutch upshift ignition-cut "BRAAP-CRACK!"
+  function playPDKUpshift(rpmNorm = 0.92) {
     if (!unlocked || !ctx || ctx.state !== 'running' || muted || !noiseBuffer) return;
     const now = ctx.currentTime;
 
     // 1. Real 42ms ignition cut directly on the engine bus!
-    pdkCutUntil = now + 0.062;
+    pdkCutUntil = now + 0.064;
     cutGain.gain.cancelScheduledValues(now);
     cutGain.gain.setValueAtTime(cutGain.gain.value, now);
-    cutGain.gain.linearRampToValueAtTime(0.14, now + 0.005);
-    cutGain.gain.setValueAtTime(0.14, now + 0.038);
-    cutGain.gain.linearRampToValueAtTime(1.0, now + 0.056);
+    cutGain.gain.linearRampToValueAtTime(0.08, now + 0.004);
+    cutGain.gain.setValueAtTime(0.08, now + 0.04);
+    cutGain.gain.linearRampToValueAtTime(1.0, now + 0.058);
 
-    const intensity = 0.65 + rpmNorm * 0.55;
+    const intensity = 0.78 + rpmNorm * 0.45;
 
-    // 2. Exhaust ignition-cut bark (punchy resonant mid-low thump)
+    // 2. Punchy exhaust ignition-cut "BRAP" low-mid thump
     const barkSrc = ctx.createBufferSource();
     barkSrc.buffer = noiseBuffer;
 
     const barkFilt = ctx.createBiquadFilter();
     barkFilt.type = 'bandpass';
-    barkFilt.frequency.setValueAtTime(480 + rpmNorm * 240, now);
-    barkFilt.frequency.exponentialRampToValueAtTime(145, now + 0.075);
-    barkFilt.Q.value = 2.6;
+    barkFilt.frequency.setValueAtTime(540 + rpmNorm * 260, now);
+    barkFilt.frequency.exponentialRampToValueAtTime(140, now + 0.08);
+    barkFilt.Q.value = 2.4;
 
     const barkGain = ctx.createGain();
     barkGain.gain.setValueAtTime(0.01, now);
-    barkGain.gain.linearRampToValueAtTime(0.32 * intensity, now + 0.007);
-    barkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    barkGain.gain.linearRampToValueAtTime(0.44 * intensity, now + 0.006);
+    barkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
 
     barkSrc.connect(barkFilt);
     barkFilt.connect(barkGain);
     barkGain.connect(masterGain);
-    barkSrc.start(now, Math.random() * 1.2, 0.095);
+    barkSrc.start(now, Math.random() * 1.2, 0.1);
 
-    // 3. Sharp titanium center-exit crack transient
+    // 3. Sharp metallic center-exit titanium crack transient
     const crackSrc = ctx.createBufferSource();
     crackSrc.buffer = noiseBuffer;
 
     const crackFilt = ctx.createBiquadFilter();
     crackFilt.type = 'bandpass';
-    crackFilt.frequency.setValueAtTime(2150, now + 0.004);
-    crackFilt.frequency.exponentialRampToValueAtTime(680, now + 0.048);
-    crackFilt.Q.value = 3.2;
+    crackFilt.frequency.setValueAtTime(2400, now + 0.004);
+    crackFilt.frequency.exponentialRampToValueAtTime(720, now + 0.05);
+    crackFilt.Q.value = 3.0;
 
     const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(0.24 * intensity, now + 0.004);
-    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    crackGain.gain.setValueAtTime(0.34 * intensity, now + 0.004);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
 
     crackSrc.connect(crackFilt);
     crackFilt.connect(crackGain);
     crackGain.connect(masterGain);
-    crackSrc.start(now + 0.004, Math.random() * 1.2, 0.06);
+    crackSrc.start(now + 0.004, Math.random() * 1.2, 0.065);
   }
 
   // Aggressive GT3 RS PDK rev-matched downshift throttle-blip ("BWAAP!")
-  function playPDKDownshift(rpmNorm = 0.75) {
+  function playPDKDownshift(rpmNorm = 0.78) {
     if (!unlocked || !ctx || ctx.state !== 'running' || muted || !noiseBuffer) return;
     const now = ctx.currentTime;
 
-    // Resonant intake + exhaust bark pulse matching the automatic throttle blip
     const blipSrc = ctx.createBufferSource();
     blipSrc.buffer = noiseBuffer;
 
     const filt = ctx.createBiquadFilter();
     filt.type = 'bandpass';
-    filt.frequency.setValueAtTime(520 + rpmNorm * 320, now);
-    filt.frequency.exponentialRampToValueAtTime(1180 + rpmNorm * 480, now + 0.055);
-    filt.frequency.exponentialRampToValueAtTime(420, now + 0.145);
-    filt.Q.value = 2.8;
+    filt.frequency.setValueAtTime(560 + rpmNorm * 360, now);
+    filt.frequency.exponentialRampToValueAtTime(1380 + rpmNorm * 520, now + 0.055);
+    filt.frequency.exponentialRampToValueAtTime(420, now + 0.15);
+    filt.Q.value = 2.6;
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.01, now);
-    g.gain.linearRampToValueAtTime(0.24, now + 0.032);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.155);
+    g.gain.linearRampToValueAtTime(0.32, now + 0.028);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
 
     blipSrc.connect(filt);
     filt.connect(g);
     g.connect(masterGain);
-    blipSrc.start(now, Math.random() * 1.1, 0.165);
+    blipSrc.start(now, Math.random() * 1.1, 0.17);
   }
 
-  // Subtle metallic GT3 RS titanium exhaust overrun crackle on high-RPM throttle lift-off
+  // Metallic GT3 RS titanium exhaust overrun crackle on high-RPM throttle lift-off
   function playLiftOffOverrun() {
     if (!unlocked || !ctx || ctx.state !== 'running' || muted || !noiseBuffer) return;
     const now = ctx.currentTime;
-    if (now - lastOverrunTime < 0.45) return;
+    if (now - lastOverrunTime < 0.42) return;
     lastOverrunTime = now;
 
-    const pops = 2 + (Math.random() < 0.45 ? 1 : 0);
+    const pops = 2 + (Math.random() < 0.5 ? 1 : 0);
     for (let i = 0; i < pops; i++) {
-      const t = now + 0.03 + i * (0.048 + Math.random() * 0.032);
+      const t = now + 0.025 + i * (0.045 + Math.random() * 0.03);
       const src = ctx.createBufferSource();
       src.buffer = noiseBuffer;
 
       const filt = ctx.createBiquadFilter();
       filt.type = 'bandpass';
-      filt.frequency.setValueAtTime(860 + Math.random() * 640, t);
-      filt.Q.value = 3.6;
+      filt.frequency.setValueAtTime(920 + Math.random() * 680, t);
+      filt.Q.value = 3.4;
 
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.11 - i * 0.025, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      g.gain.setValueAtTime(0.16 - i * 0.035, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
 
       src.connect(filt);
       filt.connect(g);
       g.connect(masterGain);
-      src.start(t, Math.random() * 1.2, 0.05);
+      src.start(t, Math.random() * 1.2, 0.055);
     }
   }
 
-  // Backward-compatible alias
   function playShiftPop() {
     playPDKUpshift(0.92);
   }

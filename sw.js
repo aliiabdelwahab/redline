@@ -1,4 +1,4 @@
-const CACHE_NAME = 'redline-v3';
+const CACHE_NAME = 'redline-v4';
 
 const LOCAL_ASSETS = [
   './',
@@ -20,7 +20,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(LOCAL_ASSETS))
+      .then((cache) =>
+        cache.addAll(
+          LOCAL_ASSETS.map((url) => new Request(url, { cache: 'reload' }))
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -48,23 +52,39 @@ self.addEventListener('fetch', (event) => {
   const isSameOrigin = url.origin === self.location.origin;
 
   if (isSameOrigin) {
-    // Cache-first for local ./ assets
+    // Cache-first for static PNG icons
+    if (url.pathname.endsWith('.png')) {
+      event.respondWith(
+        caches.match(request, { ignoreSearch: true }).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((response) => {
+            if (response && response.ok && response.type === 'basic') {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          });
+        })
+      );
+      return;
+    }
+
+    // Network-first with cache fallback for HTML/CSS/JS/manifest so GitHub Pages updates apply immediately
     event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((response) => {
+      fetch(request, { cache: 'no-cache' })
+        .then((response) => {
           if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
           return response;
-        });
-      })
+        })
+        .catch(() => caches.match(request, { ignoreSearch: true }))
     );
     return;
   }
 
-  // Cache-first with network fallback for CDN ESM modules (e.g. jsDelivr Three.js)
+  // Cache-first with network fallback for versioned CDN ESM modules (jsDelivr Three.js)
   if (url.hostname === 'cdn.jsdelivr.net') {
     event.respondWith(
       caches.match(request).then((cached) => {

@@ -27,10 +27,25 @@ function saveBestScore(value) {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
+    let reloadedForUpdate = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloadedForUpdate) {
+        reloadedForUpdate = true;
+        window.location.reload();
+      }
+    });
+
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
-        // Non-fatal if SW is blocked in local preview or private browsing
-      });
+      navigator.serviceWorker
+        .register('./sw.js', { scope: './', updateViaCache: 'none' })
+        .then((reg) => {
+          reg.update().catch(() => {});
+        })
+        .catch(() => {
+          // Non-fatal if SW is blocked in local preview or private browsing
+        });
     });
   }
 }

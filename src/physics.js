@@ -10,14 +10,14 @@ export const PLAYER_HALF_L = 2.22;
 export const MAX_PLAYER_X = GUARDRAIL_X - PLAYER_HALF_W - 0.14; // 7.85m
 
 // Authentic 992 Porsche 911 GT3 RS 7-speed close-ratio PDK gear speeds (m/s at 9,000 RPM)
-// 1st: 67 km/h | 2nd: 109 km/h | 3rd: 150 km/h | 4th: 193 km/h | 5th: 237 km/h | 6th: 279 km/h | 7th: 318 km/h
+// 1st: 68 km/h | 2nd: 112 km/h | 3rd: 155 km/h | 4th: 200 km/h | 5th: 244 km/h | 6th: 286 km/h | 7th: 326 km/h
 export const MAX_GEAR = 7;
 export const IDLE_RPM = 1000;
 export const REDLINE_RPM = 9000;
 
-const GEAR_TOP_SPEED = [0, 18.6, 30.3, 41.7, 53.6, 65.8, 77.5, 88.4];
-// Naturally-aspirated 4.0L flat-six torque multiplication per gear (razor sharp high-rev pull!)
-const GEAR_ACCEL_MULT = [0, 1.56, 1.32, 1.14, 0.98, 0.86, 0.76, 0.68];
+const GEAR_TOP_SPEED = [0, 18.9, 31.1, 43.1, 55.6, 67.8, 79.4, 90.6];
+// Naturally-aspirated 4.0L flat-six torque multiplication per gear (crisp scream through all 7 gears to 325+ km/h!)
+const GEAR_ACCEL_MULT = [0, 1.48, 1.24, 1.08, 0.96, 0.86, 0.78, 0.72];
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -112,8 +112,8 @@ export function createPhysics() {
   function resetForDrive() {
     state.x = LANE_CENTERS[2];
     state.vx = 0;
-    state.speed = 25; // Rolling 90 km/h highway entry in 2nd gear (~7,600 RPM ready to scream!)
-    state.speedKmh = 90;
+    state.speed = 20.5; // Rolling 74 km/h highway launch in 2nd gear (~6,250 RPM ready to scream through 2->7!)
+    state.speedKmh = 74;
     state.gear = 2;
     state.rpmValue = speedToRpmValue(state.speed, state.gear);
     state.rpm = clamp((state.rpmValue - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0, 1);
@@ -142,7 +142,7 @@ export function createPhysics() {
     state.prevThrottle = 0;
     state.crashed = false;
     state.crashSpinVel = 0;
-    state.topSpeedKmh = 90;
+    state.topSpeedKmh = 74;
   }
 
   function setTCS(enabled) {
@@ -294,14 +294,14 @@ export function createPhysics() {
     const gearIdx = state.gear;
     const gearTop = GEAR_TOP_SPEED[gearIdx];
 
-    // Naturally-aspirated 4.0L flat-six power curve: strong midrange, ferocious top-end surge from 6,000–9,000 RPM!
+    // Naturally-aspirated 4.0L flat-six power curve: crisp midrange, ferocious top-end surge from 6,000–9,000 RPM!
     const rpmNorm = state.rpm;
-    const naTorqueCurve = 0.72 + 0.28 * Math.sin(clamp(rpmNorm, 0, 1) * Math.PI * 0.82) + (rpmNorm > 0.62 ? (rpmNorm - 0.62) * 0.42 : 0);
-    const baseAccel = 15.2 * GEAR_ACCEL_MULT[gearIdx] * naTorqueCurve;
+    const naTorqueCurve = 0.72 + 0.28 * Math.sin(clamp(rpmNorm, 0, 1) * Math.PI * 0.82) + (rpmNorm > 0.62 ? (rpmNorm - 0.62) * 0.44 : 0);
+    const baseAccel = 14.8 * GEAR_ACCEL_MULT[gearIdx] * naTorqueCurve;
 
-    // GT3 RS high-downforce aero drag (balanced so 7th pulls cleanly to 318 km/h / 9,000 RPM!)
-    const aeroDrag = 0.00095 * state.speed * state.speed;
-    const rollDrag = 0.8 + 0.012 * state.speed;
+    // GT3 RS aero drag balanced so 7th gear pulls strongly past 300+ km/h to 326 km/h at 9,000 RPM!
+    const aeroDrag = 0.00086 * state.speed * state.speed;
+    const rollDrag = 0.75 + 0.011 * state.speed;
     const slipDrag = Math.abs(state.slipAngle) * state.speed * 0.28;
 
     // TCS traction demand check
