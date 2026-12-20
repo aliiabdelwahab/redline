@@ -11,6 +11,8 @@ export function createAudio(initialCarId = 'gt3rs') {
   let carId = initialCarId === 'svj' || initialCarId === 'm3gtr' ? initialCarId : 'gt3rs';
 
   // Persistent master & acoustic reflection nodes
+  const MASTER_VOLUME = 0.52;
+  let mixBus = null;
   let masterGain = null;
   let sfxBus = null; // Shared exhaust + shift gunshot bus feeding dry + highway slapback reflection
   let cutGain = null;
@@ -243,22 +245,26 @@ export function createAudio(initialCarId = 'gt3rs') {
       return;
     }
 
+    mixBus = ctx.createGain();
+    mixBus.gain.value = 1.0;
+
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -10;
     compressor.knee.value = 14;
-    compressor.ratio.value = 6.5;
+    compressor.ratio.value = 5.5;
     compressor.attack.value = 0.002;
     compressor.release.value = 0.11;
 
     masterGain = ctx.createGain();
-    masterGain.gain.value = muted ? 0 : 0.88;
-    masterGain.connect(compressor);
-    compressor.connect(ctx.destination);
+    masterGain.gain.value = muted ? 0 : MASTER_VOLUME;
+    mixBus.connect(compressor);
+    compressor.connect(masterGain);
+    masterGain.connect(ctx.destination);
 
-    // ---- Concrete Highway Early-Reflection Slapback Bus (makes exhaust & shifts sound HUGE!) ----
+    // ---- Concrete Highway Early-Reflection Slapback Bus ----
     sfxBus = ctx.createGain();
     sfxBus.gain.value = 1.0;
-    sfxBus.connect(masterGain);
+    sfxBus.connect(mixBus);
 
     if (typeof ctx.createDelay === 'function') {
       const slapDelay = ctx.createDelay(0.15);
@@ -269,15 +275,15 @@ export function createAudio(initialCarId = 'gt3rs') {
       slapFilter.frequency.value = 1850;
 
       const slapWet = ctx.createGain();
-      slapWet.gain.value = 0.26;
+      slapWet.gain.value = 0.21;
 
       const slapFeedback = ctx.createGain();
-      slapFeedback.gain.value = 0.22;
+      slapFeedback.gain.value = 0.2;
 
       sfxBus.connect(slapDelay);
       slapDelay.connect(slapFilter);
       slapFilter.connect(slapWet);
-      slapWet.connect(masterGain);
+      slapWet.connect(mixBus);
       slapFilter.connect(slapFeedback);
       slapFeedback.connect(slapDelay);
     }
@@ -423,7 +429,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     oscGearHarm.connect(gainGearHarm);
     gainGearHarm.connect(transaxleFilter);
 
-    transaxleFilter.connect(masterGain);
+    transaxleFilter.connect(mixBus);
     oscTransaxle.start();
     oscGearHarm.start();
 
@@ -484,7 +490,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     screechGain.gain.value = 0;
     screechSrc.connect(screechFilter);
     screechFilter.connect(screechGain);
-    screechGain.connect(masterGain);
+    screechGain.connect(mixBus);
     screechSrc.start();
 
     const windSrc = ctx.createBufferSource();
@@ -498,7 +504,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     windGain.gain.value = 0;
     windSrc.connect(windFilter);
     windFilter.connect(windGain);
-    windGain.connect(masterGain);
+    windGain.connect(mixBus);
     windSrc.start();
 
     if (ctx.state === 'suspended') {
@@ -512,7 +518,7 @@ export function createAudio(initialCarId = 'gt3rs') {
   function setMuted(isMuted) {
     muted = Boolean(isMuted);
     if (ctx && masterGain) {
-      masterGain.gain.setTargetAtTime(muted ? 0 : 0.88, ctx.currentTime, 0.04);
+      masterGain.gain.setTargetAtTime(muted ? 0 : MASTER_VOLUME, ctx.currentTime, 0.04);
     }
   }
 
@@ -733,7 +739,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     }
 
     // Tire screech & aero wind
-    const screechAmt = isPlaying && !physicsState.crashed ? physicsState.driftIntensity * 0.14 : 0;
+    const screechAmt = isPlaying && !physicsState.crashed ? physicsState.driftIntensity * 0.105 : 0;
     screechFilter.frequency.setTargetAtTime(1180 + physicsState.driftIntensity * 520, now, 0.06);
     screechGain.gain.setTargetAtTime(screechAmt, now, 0.05);
 
@@ -754,7 +760,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     pipe.frequency.exponentialRampToValueAtTime(42, startTime + 0.085);
 
     const pg = ctx.createGain();
-    pg.gain.setValueAtTime(0.52 * volume, startTime);
+    pg.gain.setValueAtTime(0.42 * volume, startTime);
     pg.gain.exponentialRampToValueAtTime(0.001, startTime + 0.095);
 
     pipe.connect(pg);
@@ -772,7 +778,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     barkFilt.Q.value = 3.2;
 
     const bg = ctx.createGain();
-    bg.gain.setValueAtTime(0.54 * volume, startTime);
+    bg.gain.setValueAtTime(0.44 * volume, startTime);
     bg.gain.exponentialRampToValueAtTime(0.001, startTime + 0.09);
 
     barkSrc.connect(barkFilt);
@@ -790,7 +796,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     snapFilt.Q.value = 3.6;
 
     const sg = ctx.createGain();
-    sg.gain.setValueAtTime(0.32 * volume, startTime + 0.002);
+    sg.gain.setValueAtTime(0.25 * volume, startTime + 0.002);
     sg.gain.exponentialRampToValueAtTime(0.001, startTime + 0.042);
 
     snapSrc.connect(snapFilt);
@@ -832,10 +838,10 @@ export function createAudio(initialCarId = 'gt3rs') {
       clack.frequency.setValueAtTime(920, now + 0.012);
       clack.frequency.exponentialRampToValueAtTime(240, now + 0.042);
       const cg = ctx.createGain();
-      cg.gain.setValueAtTime(0.28, now + 0.012);
+      cg.gain.setValueAtTime(0.22, now + 0.012);
       cg.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
       clack.connect(cg);
-      cg.connect(masterGain);
+      cg.connect(mixBus);
       clack.start(now + 0.012);
       clack.stop(now + 0.052);
 
@@ -1002,11 +1008,11 @@ export function createAudio(initialCarId = 'gt3rs') {
     filt.Q.value = 1.6;
     const wg = ctx.createGain();
     wg.gain.setValueAtTime(0.01, now);
-    wg.gain.linearRampToValueAtTime(0.24 + tier * 0.04, now + 0.045);
+    wg.gain.linearRampToValueAtTime(0.18 + tier * 0.03, now + 0.045);
     wg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     src.connect(filt);
     filt.connect(wg);
-    wg.connect(masterGain);
+    wg.connect(mixBus);
     src.start(now, Math.random() * 1.0, 0.28);
 
     const ping = ctx.createOscillator();
@@ -1015,10 +1021,10 @@ export function createAudio(initialCarId = 'gt3rs') {
     ping.frequency.setValueAtTime(pitchBase, now);
     ping.frequency.exponentialRampToValueAtTime(pitchBase * 1.26, now + 0.13);
     const pg = ctx.createGain();
-    pg.gain.setValueAtTime(0.11, now);
+    pg.gain.setValueAtTime(0.085, now);
     pg.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
     ping.connect(pg);
-    pg.connect(masterGain);
+    pg.connect(mixBus);
     ping.start(now);
     ping.stop(now + 0.18);
   }
@@ -1037,11 +1043,11 @@ export function createAudio(initialCarId = 'gt3rs') {
     filt.frequency.exponentialRampToValueAtTime(900, now + 0.14);
     filt.Q.value = 3.2;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(Math.min(0.26, 0.1 + intensity * 0.16), now);
+    g.gain.setValueAtTime(Math.min(0.2, 0.075 + intensity * 0.12), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     src.connect(filt);
     filt.connect(g);
-    g.connect(masterGain);
+    g.connect(mixBus);
     src.start(now, Math.random() * 1.0, 0.16);
   }
 
@@ -1054,10 +1060,10 @@ export function createAudio(initialCarId = 'gt3rs') {
     thud.frequency.setValueAtTime(135, now);
     thud.frequency.exponentialRampToValueAtTime(28, now + 0.38);
     const tg = ctx.createGain();
-    tg.gain.setValueAtTime(0.65, now);
+    tg.gain.setValueAtTime(0.48, now);
     tg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
     thud.connect(tg);
-    tg.connect(masterGain);
+    tg.connect(mixBus);
     thud.start(now);
     thud.stop(now + 0.44);
 
@@ -1068,11 +1074,11 @@ export function createAudio(initialCarId = 'gt3rs') {
     filt.frequency.setValueAtTime(2600, now);
     filt.frequency.exponentialRampToValueAtTime(220, now + 0.48);
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.55, now);
+    ng.gain.setValueAtTime(0.4, now);
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
     src.connect(filt);
     filt.connect(ng);
-    ng.connect(masterGain);
+    ng.connect(mixBus);
     src.start(now, 0, 0.52);
   }
 
