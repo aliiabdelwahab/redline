@@ -1,40 +1,77 @@
 import * as THREE from 'three';
 
-// High-Resolution Procedural Night Highway Studio Reflection EnvMap for realistic metallic clearcoat paint & glass
+function drawSkylineBand(ctx, w, horizonY, colorHex, litColorA, litColorB, seedOffset) {
+  ctx.fillStyle = colorHex;
+  for (let i = 0; i < 42; i++) {
+    const hHash = ((i * 2654435761 + seedOffset) >>> 0);
+    const x = (i / 42) * w;
+    const bw = 16 + (hHash % 24);
+    const bh = 22 + ((hHash >>> 5) % 68);
+    ctx.fillRect(x, horizonY - bh, bw, bh);
+
+    // Subtle specular window glints reflected in car paint & glass
+    if (litColorA) {
+      for (let wy = horizonY - bh + 5; wy < horizonY - 4; wy += 7) {
+        if (((hHash + wy * 13) & 3) === 0) {
+          ctx.fillStyle = ((hHash + wy) & 1) ? litColorA : litColorB;
+          ctx.fillRect(x + 3, wy, bw - 6, 2);
+        }
+      }
+      ctx.fillStyle = colorHex;
+    }
+  }
+}
+
+// High-Resolution 1024x512 Procedural Night Expressway Studio Reflection EnvMap
+// Engineered for liquid metallic clearcoat reflections, sweeping highway light ribbons & crisp glass gleams
 export function createNightHighwayEnvMap(renderer) {
   if (!renderer || typeof THREE.PMREMGenerator !== 'function') return null;
 
+  const w = 1024;
+  const h = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  // Deep midnight sky -> rich urban indigo horizon -> dark wet reflective asphalt ground
-  const bg = ctx.createLinearGradient(0, 0, 0, 512);
-  bg.addColorStop(0.0, '#070d1f');
-  bg.addColorStop(0.28, '#142042');
-  bg.addColorStop(0.45, '#2e3f68');
-  bg.addColorStop(0.50, '#4d5370');
-  bg.addColorStop(0.54, '#1b2235');
-  bg.addColorStop(0.68, '#0c101b');
-  bg.addColorStop(1.0, '#04060b');
+  // Deep midnight indigo zenith -> rich electric metropolitan horizon -> wet reflective dark asphalt
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0.0, '#040814');
+  bg.addColorStop(0.22, '#0d1834');
+  bg.addColorStop(0.42, '#22335e');
+  bg.addColorStop(0.485, '#525b88');
+  bg.addColorStop(0.505, '#7a5c7e');
+  bg.addColorStop(0.53, '#1e253b');
+  bg.addColorStop(0.68, '#0b101d');
+  bg.addColorStop(1.0, '#03050a');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 1024, 512);
+  ctx.fillRect(0, 0, w, h);
 
-  // Crisp studio-style overhead highway light ribbons for liquid clearcoat gleams
+  // Horizon city skyline silhouette + lit window strips (reflects subtly along curved car doors & rear glass!)
+  drawSkylineBand(
+    ctx,
+    w,
+    258,
+    '#0b1122',
+    'rgba(255, 214, 152, 0.72)',
+    'rgba(128, 224, 255, 0.72)',
+    17
+  );
+
+  // Soft volumetric city light pollution + crimson brake bounce along horizon
   const strips = [
-    { x: 180, y: 92, rx: 145, ry: 22, col: 'rgba(255, 242, 218, 0.98)' },
-    { x: 512, y: 68, rx: 220, ry: 24, col: 'rgba(235, 248, 255, 1.0)' },
-    { x: 844, y: 92, rx: 145, ry: 22, col: 'rgba(255, 240, 214, 0.98)' },
-    { x: 340, y: 158, rx: 185, ry: 15, col: 'rgba(255, 216, 165, 0.72)' },
-    { x: 684, y: 158, rx: 185, ry: 15, col: 'rgba(182, 224, 255, 0.76)' },
-    { x: 140, y: 242, rx: 165, ry: 18, col: 'rgba(130, 206, 255, 0.62)' },
-    { x: 420, y: 246, rx: 140, ry: 14, col: 'rgba(255, 198, 138, 0.62)' },
-    { x: 660, y: 246, rx: 140, ry: 14, col: 'rgba(255, 196, 136, 0.60)' },
-    { x: 890, y: 242, rx: 165, ry: 18, col: 'rgba(130, 206, 255, 0.62)' },
-    { x: 512, y: 266, rx: 230, ry: 16, col: 'rgba(255, 58, 86, 0.40)' },
-    { x: 260, y: 318, rx: 180, ry: 20, col: 'rgba(92, 132, 196, 0.28)' },
-    { x: 764, y: 318, rx: 180, ry: 20, col: 'rgba(198, 138, 92, 0.26)' },
+    { x: 150, y: 84, rx: 165, ry: 22, col: 'rgba(255, 240, 210, 0.98)' },
+    { x: 512, y: 58, rx: 250, ry: 26, col: 'rgba(240, 250, 255, 1.0)' },
+    { x: 874, y: 84, rx: 165, ry: 22, col: 'rgba(255, 238, 205, 0.98)' },
+    { x: 325, y: 148, rx: 195, ry: 16, col: 'rgba(255, 208, 148, 0.78)' },
+    { x: 699, y: 148, rx: 195, ry: 16, col: 'rgba(155, 222, 255, 0.82)' },
+    { x: 130, y: 242, rx: 175, ry: 20, col: 'rgba(95, 205, 255, 0.68)' },
+    { x: 400, y: 248, rx: 150, ry: 15, col: 'rgba(255, 190, 122, 0.68)' },
+    { x: 645, y: 248, rx: 150, ry: 15, col: 'rgba(255, 188, 120, 0.65)' },
+    { x: 895, y: 242, rx: 175, ry: 20, col: 'rgba(95, 205, 255, 0.68)' },
+    { x: 512, y: 274, rx: 245, ry: 18, col: 'rgba(255, 48, 82, 0.48)' },
+    { x: 240, y: 332, rx: 195, ry: 22, col: 'rgba(84, 142, 218, 0.32)' },
+    { x: 784, y: 332, rx: 195, ry: 22, col: 'rgba(218, 146, 86, 0.30)' },
   ];
 
   for (let i = 0; i < strips.length; i++) {
@@ -44,7 +81,7 @@ export function createNightHighwayEnvMap(renderer) {
     ctx.scale(o.rx, o.ry);
     const g = ctx.createRadialGradient(0, 0, 0.04, 0, 0, 1);
     g.addColorStop(0, o.col);
-    g.addColorStop(0.5, o.col.replace(/[\d.]+\)$/, '0.35)'));
+    g.addColorStop(0.45, o.col.replace(/[\d.]+\)$/, '0.38)'));
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -53,11 +90,19 @@ export function createNightHighwayEnvMap(renderer) {
     ctx.restore();
   }
 
-  ctx.fillStyle = 'rgba(255, 252, 245, 0.92)';
-  ctx.fillRect(360, 62, 304, 10);
-  ctx.fillStyle = 'rgba(255, 232, 190, 0.85)';
-  ctx.fillRect(96, 88, 168, 8);
-  ctx.fillRect(760, 88, 168, 8);
+  // Razor-sharp automotive studio-style overhead LED/sodium light bars (creates liquid body-line highlights!)
+  ctx.fillStyle = 'rgba(255, 254, 250, 0.98)';
+  ctx.fillRect(340, 52, 344, 11);
+  ctx.fillStyle = 'rgba(255, 232, 185, 0.95)';
+  ctx.fillRect(72, 80, 196, 9);
+  ctx.fillRect(756, 80, 196, 9);
+  ctx.fillStyle = 'rgba(185, 236, 255, 0.88)';
+  ctx.fillRect(218, 142, 210, 6);
+  ctx.fillRect(596, 142, 210, 6);
+
+  // Subtle horizon neon accent shimmer
+  ctx.fillStyle = 'rgba(56, 232, 255, 0.42)';
+  ctx.fillRect(0, 256, w, 2);
 
   const equirect = new THREE.CanvasTexture(canvas);
   equirect.mapping = THREE.EquirectangularReflectionMapping;
@@ -71,40 +116,50 @@ export function createNightHighwayEnvMap(renderer) {
   return envRT.texture;
 }
 
-// High-Resolution Procedural Daylight Highway Sky Reflection EnvMap
+// High-Resolution 1024x512 Procedural Crisp Daylight Expressway Reflection EnvMap
 export function createDayHighwayEnvMap(renderer) {
   if (!renderer || typeof THREE.PMREMGenerator !== 'function') return null;
 
+  const w = 1024;
+  const h = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  const bg = ctx.createLinearGradient(0, 0, 0, 256);
-  bg.addColorStop(0.0, '#1e5ba8');
-  bg.addColorStop(0.24, '#4c94db');
-  bg.addColorStop(0.44, '#a6d2f5');
-  bg.addColorStop(0.50, '#dcebfa');
-  bg.addColorStop(0.53, '#5c636e');
-  bg.addColorStop(0.72, '#343942');
-  bg.addColorStop(1.0, '#1d2026');
+  // Rich high-contrast clear sky -> crisp golden-blue horizon -> deep asphalt bounce
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0.0, '#14499c');
+  bg.addColorStop(0.22, '#347cd4');
+  bg.addColorStop(0.42, '#8ac2f0');
+  bg.addColorStop(0.495, '#eef6fd');
+  bg.addColorStop(0.51, '#b8c3cf');
+  bg.addColorStop(0.54, '#4e5662');
+  bg.addColorStop(0.72, '#2a303a');
+  bg.addColorStop(1.0, '#161920');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, w, h);
 
+  // Crisp daytime skyline silhouette along horizon (grounds metallic side-panel reflections!)
+  drawSkylineBand(ctx, w, 258, 'rgba(92, 118, 148, 0.72)', null, null, 41);
+
+  // Sculpted sunlit cloud banks for realistic sky reflection texture on hoods & windshields
   const clouds = [
-    { x: 110, y: 54, rx: 90, ry: 14, col: 'rgba(255, 255, 255, 0.55)' },
-    { x: 260, y: 42, rx: 120, ry: 16, col: 'rgba(255, 252, 240, 0.65)' },
-    { x: 410, y: 58, rx: 85, ry: 13, col: 'rgba(255, 255, 255, 0.50)' },
-    { x: 185, y: 92, rx: 110, ry: 10, col: 'rgba(255, 250, 238, 0.42)' },
-    { x: 350, y: 96, rx: 95, ry: 11, col: 'rgba(240, 248, 255, 0.40)' },
+    { x: 160, y: 102, rx: 175, ry: 26, col: 'rgba(255, 255, 255, 0.76)' },
+    { x: 470, y: 84, rx: 230, ry: 32, col: 'rgba(255, 253, 244, 0.85)' },
+    { x: 810, y: 112, rx: 170, ry: 24, col: 'rgba(255, 255, 255, 0.72)' },
+    { x: 310, y: 176, rx: 210, ry: 20, col: 'rgba(255, 250, 238, 0.56)' },
+    { x: 690, y: 180, rx: 190, ry: 22, col: 'rgba(242, 248, 255, 0.56)' },
+    { x: 960, y: 162, rx: 140, ry: 18, col: 'rgba(255, 252, 245, 0.50)' },
   ];
   for (let i = 0; i < clouds.length; i++) {
     const o = clouds[i];
     ctx.save();
     ctx.translate(o.x, o.y);
     ctx.scale(o.rx, o.ry);
-    const g = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1);
+    const g = ctx.createRadialGradient(0, 0, 0.06, 0, 0, 1);
     g.addColorStop(0, o.col);
+    g.addColorStop(0.55, o.col.replace(/[\d.]+\)$/, '0.32)'));
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -113,12 +168,18 @@ export function createDayHighwayEnvMap(renderer) {
     ctx.restore();
   }
 
-  const sun = ctx.createRadialGradient(165, 62, 4, 165, 62, 54);
-  sun.addColorStop(0.0, 'rgba(255, 254, 242, 1.0)');
-  sun.addColorStop(0.28, 'rgba(255, 244, 210, 0.72)');
-  sun.addColorStop(1.0, 'rgba(255, 240, 200, 0.0)');
+  // Intense solar specular disc + warm atmospheric halo (gives razor-sharp sunlit car clearcoat pops!)
+  const sun = ctx.createRadialGradient(320, 118, 8, 320, 118, 128);
+  sun.addColorStop(0.0, 'rgba(255, 255, 248, 1.0)');
+  sun.addColorStop(0.18, 'rgba(255, 248, 224, 0.94)');
+  sun.addColorStop(0.45, 'rgba(255, 238, 198, 0.42)');
+  sun.addColorStop(1.0, 'rgba(255, 236, 190, 0.0)');
   ctx.fillStyle = sun;
-  ctx.fillRect(100, 4, 130, 118);
+  ctx.fillRect(180, 0, 280, 250);
+
+  // Subtle sunlit road reflection strip
+  ctx.fillStyle = 'rgba(230, 242, 255, 0.28)';
+  ctx.fillRect(0, 258, w, 5);
 
   const equirect = new THREE.CanvasTexture(canvas);
   equirect.mapping = THREE.EquirectangularReflectionMapping;
@@ -132,32 +193,47 @@ export function createDayHighwayEnvMap(renderer) {
   return envRT.texture;
 }
 
-// High-Resolution Procedural Rainstorm Wet Highway EnvMap
+// High-Resolution 1024x512 Procedural Stormy Rain-Soaked Expressway Reflection EnvMap
 export function createRainHighwayEnvMap(renderer) {
   if (!renderer || typeof THREE.PMREMGenerator !== 'function') return null;
 
+  const w = 1024;
+  const h = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  const bg = ctx.createLinearGradient(0, 0, 0, 256);
-  bg.addColorStop(0.0, '#0a1222');
-  bg.addColorStop(0.32, '#1a273d');
-  bg.addColorStop(0.48, '#2d3f59');
-  bg.addColorStop(0.52, '#162030');
-  bg.addColorStop(0.75, '#0b111c');
-  bg.addColorStop(1.0, '#05080f');
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0.0, '#070e1d');
+  bg.addColorStop(0.28, '#13223a');
+  bg.addColorStop(0.46, '#273c5a');
+  bg.addColorStop(0.50, '#3a4e6e');
+  bg.addColorStop(0.53, '#131d2d');
+  bg.addColorStop(0.75, '#090f1a');
+  bg.addColorStop(1.0, '#04070d');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, w, h);
 
+  // Rainy backlit city skyline silhouette
+  drawSkylineBand(
+    ctx,
+    w,
+    258,
+    '#0b1424',
+    'rgba(255, 210, 148, 0.78)',
+    'rgba(120, 220, 255, 0.80)',
+    73
+  );
+
+  // Intense wet-storm sodium & cyan specular bands for glass-slick rain reflections
   const streaks = [
-    { x: 95, y: 52, rx: 78, ry: 18, col: 'rgba(255, 224, 172, 0.78)' },
-    { x: 256, y: 42, rx: 115, ry: 20, col: 'rgba(182, 225, 255, 0.82)' },
-    { x: 418, y: 52, rx: 78, ry: 18, col: 'rgba(255, 224, 172, 0.78)' },
-    { x: 170, y: 120, rx: 95, ry: 14, col: 'rgba(115, 190, 255, 0.50)' },
-    { x: 342, y: 120, rx: 95, ry: 14, col: 'rgba(255, 185, 130, 0.46)' },
-    { x: 256, y: 142, rx: 140, ry: 12, col: 'rgba(255, 60, 88, 0.34)' },
+    { x: 180, y: 98, rx: 165, ry: 32, col: 'rgba(255, 224, 170, 0.90)' },
+    { x: 512, y: 78, rx: 240, ry: 34, col: 'rgba(178, 228, 255, 0.94)' },
+    { x: 844, y: 98, rx: 165, ry: 32, col: 'rgba(255, 222, 168, 0.90)' },
+    { x: 335, y: 228, rx: 200, ry: 26, col: 'rgba(105, 198, 255, 0.65)' },
+    { x: 688, y: 228, rx: 200, ry: 26, col: 'rgba(255, 186, 128, 0.62)' },
+    { x: 512, y: 280, rx: 280, ry: 24, col: 'rgba(255, 52, 86, 0.48)' },
   ];
   for (let i = 0; i < streaks.length; i++) {
     const o = streaks[i];
@@ -166,6 +242,7 @@ export function createRainHighwayEnvMap(renderer) {
     ctx.scale(o.rx, o.ry);
     const g = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1);
     g.addColorStop(0, o.col);
+    g.addColorStop(0.5, o.col.replace(/[\d.]+\)$/, '0.34)'));
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -173,6 +250,13 @@ export function createRainHighwayEnvMap(renderer) {
     ctx.fill();
     ctx.restore();
   }
+
+  // Crisp overhead highway light reflection bars
+  ctx.fillStyle = 'rgba(215, 242, 255, 0.92)';
+  ctx.fillRect(362, 70, 300, 10);
+  ctx.fillStyle = 'rgba(255, 226, 176, 0.88)';
+  ctx.fillRect(102, 92, 164, 8);
+  ctx.fillRect(758, 92, 164, 8);
 
   const equirect = new THREE.CanvasTexture(canvas);
   equirect.mapping = THREE.EquirectangularReflectionMapping;

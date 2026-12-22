@@ -1,4 +1,4 @@
-import { createPhysics, CAR_IDS, CAR_PRESETS, CHEAT_CODE_M4CSL } from './physics.js';
+import { createPhysics, CAR_IDS, CAR_PRESETS, CHEAT_CODE_M4CSL, CHEAT_CODE_ALL_CARS } from './physics.js';
 import { createScene } from './scene.js';
 import { createTraffic } from './traffic.js';
 import { createInput } from './input.js';
@@ -14,6 +14,7 @@ const TOUCH_CONTROLS_KEY = 'redline_touch_controls_v1';
 const NICKNAME_KEY = 'redline_mp_nickname_v1';
 const ENV_MODE_KEY = 'redline_env_mode_v1';
 const CHEAT_M4CSL_KEY = 'redline_cheat_m4csl_v1';
+const CHEAT_ALL_CARS_KEY = 'redline_cheat_all_cars_v1';
 const DEFAULT_VOLUME = 0.5;
 
 function loadCheatM4CSL() {
@@ -27,6 +28,22 @@ function loadCheatM4CSL() {
 function saveCheatM4CSL(unlocked) {
   try {
     if (unlocked) window.localStorage.setItem(CHEAT_M4CSL_KEY, '1');
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function loadCheatAllCars() {
+  try {
+    return window.localStorage.getItem(CHEAT_ALL_CARS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveCheatAllCars(unlocked) {
+  try {
+    if (unlocked) window.localStorage.setItem(CHEAT_ALL_CARS_KEY, '1');
   } catch {
     // Ignore storage restrictions
   }
@@ -121,12 +138,12 @@ function saveVolume(value) {
   }
 }
 
-function loadSelectedCar(bestScore = 0, m4cslUnlocked = false) {
+function loadSelectedCar(bestScore = 0, m4cslUnlocked = false, allCarsUnlocked = false) {
   try {
     const saved = window.localStorage.getItem(CAR_CHOICE_KEY);
     const preset = saved ? CAR_PRESETS[saved] : null;
     if (preset) {
-      const ok = preset.secretCheat ? m4cslUnlocked : bestScore >= (preset.unlockScore || 0);
+      const ok = allCarsUnlocked || (preset.secretCheat ? m4cslUnlocked : bestScore >= (preset.unlockScore || 0));
       if (ok) return saved;
     }
     return 'ateca';
@@ -207,7 +224,8 @@ function init() {
 
   let bestScore = loadBestScore();
   let m4cslUnlocked = loadCheatM4CSL();
-  const initialCarId = loadSelectedCar(bestScore, m4cslUnlocked);
+  let allCarsUnlocked = loadCheatAllCars();
+  const initialCarId = loadSelectedCar(bestScore, m4cslUnlocked, allCarsUnlocked);
   const initialVolume = loadVolume();
   const sceneMgr = createScene(canvas);
   const physics = createPhysics(initialCarId);
@@ -365,7 +383,7 @@ function init() {
     if (!document.hidden) {
       audio.setBackgroundPaused(false);
     }
-    hud.setCarUnlocks(bestScore, CAR_PRESETS, { m4csl: m4cslUnlocked });
+    hud.setCarUnlocks(bestScore, CAR_PRESETS, getCheatUnlockFlags());
     hud.setGarageFeedback('');
     hud.showMenu(bestScore);
   }
@@ -580,9 +598,14 @@ function init() {
     }
   }
 
+  function getCheatUnlockFlags() {
+    return { m4csl: m4cslUnlocked || allCarsUnlocked, allCars: allCarsUnlocked };
+  }
+
   function isCarUnlocked(carId) {
     const preset = CAR_PRESETS[carId];
     if (!preset) return false;
+    if (allCarsUnlocked) return true;
     if (preset.secretCheat) return m4cslUnlocked;
     return bestScore >= (preset.unlockScore || 0);
   }
@@ -621,10 +644,19 @@ function init() {
       hud.setGarageFeedback('ENTER A CHEAT CODE FIRST');
       return false;
     }
+    if (normalized === CHEAT_CODE_ALL_CARS) {
+      allCarsUnlocked = true;
+      m4cslUnlocked = true;
+      saveCheatAllCars(true);
+      saveCheatM4CSL(true);
+      hud.setCarUnlocks(bestScore, CAR_PRESETS, getCheatUnlockFlags());
+      hud.setGarageFeedback('CHEAT ACTIVATED — ALL 8 CARS UNLOCKED!', true);
+      return true;
+    }
     if (normalized === CHEAT_CODE_M4CSL) {
       m4cslUnlocked = true;
       saveCheatM4CSL(true);
-      hud.setCarUnlocks(bestScore, CAR_PRESETS, { m4csl: true });
+      hud.setCarUnlocks(bestScore, CAR_PRESETS, getCheatUnlockFlags());
       handleSelectCar('m4csl');
       hud.setGarageFeedback('CHEAT ACTIVATED — BMW M4 CSL (500 KM/H) UNLOCKED!', true);
       return true;
@@ -886,7 +918,7 @@ function init() {
   traffic.reset(true);
   applyEnvironmentUI(soloEnvMode);
   hud.setCarDisplay(physics.getCarPreset());
-  hud.setCarUnlocks(bestScore, CAR_PRESETS, { m4csl: m4cslUnlocked });
+  hud.setCarUnlocks(bestScore, CAR_PRESETS, getCheatUnlockFlags());
   hud.setBeamDisplay(sceneMgr.getBeamMode());
   hud.setTCSDisplay(physics.state.tcsEnabled);
   hud.setPDKDisplay(physics.state.pdkManual);
@@ -970,9 +1002,9 @@ function init() {
         for (let i = 0; i < CAR_IDS.length; i++) {
           const preset = CAR_PRESETS[CAR_IDS[i]];
           const req = preset.unlockScore || 0;
-          if (!preset.secretCheat && req > 0 && prevBest < req && bestScore >= req) {
+          if (!allCarsUnlocked && !preset.secretCheat && req > 0 && prevBest < req && bestScore >= req) {
             saveBestScore(bestScore);
-            hud.setCarUnlocks(bestScore, CAR_PRESETS, { m4csl: m4cslUnlocked });
+            hud.setCarUnlocks(bestScore, CAR_PRESETS, getCheatUnlockFlags());
             hud.triggerUnlockToast(preset.name);
           }
         }

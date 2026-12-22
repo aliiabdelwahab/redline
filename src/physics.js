@@ -1,30 +1,31 @@
 // Shared highway & player vehicle dimensions (single source of truth)
-export const LANE_COUNT = 4;
+// 5 full lanes (3.7m each = 18.5m total) walled tightly by barriers with NO passable shoulder lane!
+export const LANE_COUNT = 5;
 export const LANE_WIDTH = 3.7;
-export const LANE_CENTERS = Object.freeze([-5.55, -1.85, 1.85, 5.55]);
-export const ROAD_HALF_WIDTH = 9.2;
-export const GUARDRAIL_X = 8.95;
+export const LANE_CENTERS = Object.freeze([-7.4, -3.7, 0.0, 3.7, 7.4]);
+export const ROAD_HALF_WIDTH = 9.65;
+export const GUARDRAIL_X = 9.45;
 
 export const PLAYER_HALF_W = 0.96;
 export const PLAYER_HALF_L = 2.22;
-export const MAX_PLAYER_X = GUARDRAIL_X - PLAYER_HALF_W - 0.14; // 7.85m
+export const MAX_PLAYER_X = GUARDRAIL_X - PLAYER_HALF_W - 0.14; // 8.35m (0.95m from outer lane center -> cannot squeeze past wall!)
 
 // Shared Staging Area / Highway On-Ramp Rest Stop (PA-01) geometry (must match scene.js)
 export const STAGING_BACK_DIST = -12;
 export const STAGING_OPEN_DIST = 48;
 export const STAGING_MERGE_END_DIST = 165;
-export const STAGING_OUTER_X = 24.5;
-export const STAGING_INNER_X = ROAD_HALF_WIDTH + PLAYER_HALF_W + 0.16; // 10.32m
-export const STAGING_MAX_X = STAGING_OUTER_X - PLAYER_HALF_W - 0.18; // 23.36m
+export const STAGING_OUTER_X = 25.0;
+export const STAGING_INNER_X = ROAD_HALF_WIDTH + PLAYER_HALF_W + 0.16; // 10.77m
+export const STAGING_MAX_X = STAGING_OUTER_X - PLAYER_HALF_W - 0.18; // 23.86m
 export const STAGING_BAYS = Object.freeze([
-  Object.freeze({ x: 13.3, distance: 38 }),
-  Object.freeze({ x: 20.4, distance: 38 }),
-  Object.freeze({ x: 13.3, distance: 28 }),
-  Object.freeze({ x: 20.4, distance: 28 }),
-  Object.freeze({ x: 13.3, distance: 18 }),
-  Object.freeze({ x: 20.4, distance: 18 }),
-  Object.freeze({ x: 13.3, distance: 8 }),
-  Object.freeze({ x: 20.4, distance: 8 }),
+  Object.freeze({ x: 13.8, distance: 38 }),
+  Object.freeze({ x: 20.9, distance: 38 }),
+  Object.freeze({ x: 13.8, distance: 28 }),
+  Object.freeze({ x: 20.9, distance: 28 }),
+  Object.freeze({ x: 13.8, distance: 18 }),
+  Object.freeze({ x: 20.9, distance: 18 }),
+  Object.freeze({ x: 13.8, distance: 8 }),
+  Object.freeze({ x: 20.9, distance: 8 }),
 ]);
 
 // Dynamic lateral wall bounds supporting the Staging Area parking bay & tapered merge ramp
@@ -48,6 +49,7 @@ export const REVERSE_TOP_SPEED = 16.7; // ~60 km/h reverse gear top speed
 const REVERSE_ACCEL = 11.5;
 
 export const CHEAT_CODE_M4CSL = 'ALI IS THE BEST';
+export const CHEAT_CODE_ALL_CARS = 'ALL CARS YABA';
 
 // Playable Vehicle Presets (Starter Ateca -> 500k R34 -> 750k M8 -> 1M M4 GT3 -> 1.5M Supra -> 1.75M R8 -> 2M AMG GT -> Secret 500 km/h M4 CSL)
 export const CAR_PRESETS = Object.freeze({
@@ -332,7 +334,7 @@ export function createPhysics(initialCarId = 'ateca') {
 
   const state = {
     carId: activeCar.id,
-    x: LANE_CENTERS[1],
+    x: LANE_CENTERS[2],
     vx: 0,
     speed: 36,
     speedKmh: 130,
@@ -374,7 +376,7 @@ export function createPhysics(initialCarId = 'ateca') {
     crashed: false,
     crashSpinVel: 0,
     topSpeedKmh: 0,
-    autopilotTargetX: LANE_CENTERS[1],
+    autopilotTargetX: LANE_CENTERS[2],
     autopilotTimer: 2.0,
   };
 
@@ -426,7 +428,7 @@ export function createPhysics(initialCarId = 'ateca') {
   }
 
   function resetForMenu() {
-    state.x = LANE_CENTERS[1];
+    state.x = LANE_CENTERS[2];
     state.distance = Math.max(state.distance, 260);
     state.vx = 0;
     state.speed = 36;

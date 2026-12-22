@@ -809,7 +809,7 @@ export function createHUD(callbacks) {
       const preset = presets && presets[id];
       const isSecret = Boolean(preset && preset.secretCheat);
       const req = preset ? preset.unlockScore || 0 : 0;
-      const unlocked = isSecret ? Boolean(cheats[id]) : scoreVal >= req;
+      const unlocked = Boolean(cheats.allCars) || (isSecret ? Boolean(cheats[id]) : scoreVal >= req);
       card.classList.toggle('locked', !unlocked);
 
       const lockTag = card.querySelector(`[data-lock-tag="${id}"]`);

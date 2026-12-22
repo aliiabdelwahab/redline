@@ -596,6 +596,20 @@ function normalizeModelTransform(rawScene, config) {
 // Material PBR Upgrade Pass (Clearcoat Paint, Smoked Glass, HDR Emissive Lights)
 // ============================================================================
 
+function boostMaterialAnisotropy(mat, anisotropy = 8) {
+  if (!mat) return;
+  const maps = [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.emissiveMap];
+  for (let i = 0; i < maps.length; i++) {
+    const t = maps[i];
+    if (t && typeof t === 'object' && 'anisotropy' in t) {
+      if ((t.anisotropy || 1) < anisotropy) {
+        t.anisotropy = anisotropy;
+        t.needsUpdate = true;
+      }
+    }
+  }
+}
+
 function toPhysicalMaterial(srcMat, overrides) {
   const phys = new THREE.MeshPhysicalMaterial({
     name: srcMat.name,
@@ -622,6 +636,7 @@ function toPhysicalMaterial(srcMat, overrides) {
   if (overrides) {
     Object.assign(phys, overrides);
   }
+  boostMaterialAnisotropy(phys, 8);
   return phys;
 }
 
@@ -655,7 +670,7 @@ function enhanceCarMaterials(container, config, options = {}) {
     const meshInfo = computeMeshCenterInSpace(obj, invContainer);
     const cz = meshInfo ? meshInfo.center.z : 0;
     const cy = meshInfo ? meshInfo.center.y : 0.6;
-    const inFrontZone = cz < -0.75; // Only front lamps qualify for headlight HDR glow!
+    const inFrontZone = cz < -1.25; // Only front headlamp housings qualify for headlight HDR glow!
     const inRearZone = cz > 0.75 && cy < 1.48; // Rear lamps & SUV 3rd brake lights qualify for tail/brake glow!
 
     const origList = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -737,17 +752,17 @@ function enhanceCarMaterials(container, config, options = {}) {
       // 3. Glass / Windows / Windshield (glossy smoked exterior, dynamically cleared in Driver POV!)
       if (role === 'glass') {
         const isInteriorGlass = /INT_Windows|INT_Windshield|INT_Glass|WindowInside|TRANSPARENTE/i.test(mName);
-        const chaseOpacity = isPlayer ? (isInteriorGlass ? 0.14 : 0.68) : 0.84;
+        const chaseOpacity = isPlayer ? (isInteriorGlass ? 0.12 : 0.72) : 0.86;
         const gMat = toPhysicalMaterial(mat, {
-          color: new THREE.Color(isInteriorGlass ? 0x1a283c : 0x0b1220),
-          roughness: 0.06,
-          metalness: 0.12,
+          color: new THREE.Color(isInteriorGlass ? 0x1a283c : 0x09101c),
+          roughness: 0.04,
+          metalness: 0.14,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
+          clearcoatRoughness: 0.02,
           transparent: true,
           opacity: chaseOpacity,
           depthWrite: false,
-          envMapIntensity: isInteriorGlass ? 0.85 : 1.7,
+          envMapIntensity: isInteriorGlass ? 0.9 : 2.05,
         });
         gMat.userData.redlineRole = role;
         gMat.userData.chaseOpacity = chaseOpacity;
@@ -762,8 +777,9 @@ function enhanceCarMaterials(container, config, options = {}) {
         const tMat = mat.clone();
         tMat.roughness = 0.84;
         tMat.metalness = 0.05;
-        tMat.envMapIntensity = 0.4;
+        tMat.envMapIntensity = 0.45;
         if ('transmission' in tMat) tMat.transmission = 0;
+        boostMaterialAnisotropy(tMat, 8);
         tMat.userData.redlineRole = role;
         upgradedCache.set(cacheKey, tMat);
         return tMat;
@@ -772,26 +788,26 @@ function enhanceCarMaterials(container, config, options = {}) {
       // 5. Carbon Fiber
       if (role === 'carbon') {
         const cMat = toPhysicalMaterial(mat, {
-          roughness: Math.min(mat.roughness !== undefined ? mat.roughness : 0.3, 0.28),
-          metalness: Math.max(mat.metalness !== undefined ? mat.metalness : 0.3, 0.35),
-          clearcoat: 0.85,
-          clearcoatRoughness: 0.12,
-          envMapIntensity: 1.35,
+          roughness: Math.min(mat.roughness !== undefined ? mat.roughness : 0.26, 0.24),
+          metalness: Math.max(mat.metalness !== undefined ? mat.metalness : 0.32, 0.38),
+          clearcoat: 0.95,
+          clearcoatRoughness: 0.08,
+          envMapIntensity: 1.6,
         });
         cMat.userData.redlineRole = role;
         upgradedCache.set(cacheKey, cMat);
         return cMat;
       }
 
-      // 6. Automotive Body Paint (clearcoat metallic showroom finish without harsh bloom clipping!)
+      // 6. Automotive Body Paint (liquid showroom metallic clearcoat finish!)
       if (role === 'paint') {
         const hasTex = Boolean(mat.map);
         const pMat = toPhysicalMaterial(mat, {
-          roughness: Math.min(mat.roughness !== undefined ? mat.roughness : 0.24, 0.24),
-          metalness: hasTex ? Math.max(mat.metalness || 0, 0.42) : Math.max(mat.metalness || 0, 0.58),
+          roughness: Math.min(mat.roughness !== undefined ? mat.roughness : 0.20, 0.19),
+          metalness: hasTex ? Math.max(mat.metalness || 0, 0.46) : Math.max(mat.metalness || 0, 0.64),
           clearcoat: 1.0,
-          clearcoatRoughness: 0.065,
-          envMapIntensity: 1.45,
+          clearcoatRoughness: 0.038,
+          envMapIntensity: 1.85,
         });
         if (paintOverrideHex !== null && paintOverrideHex !== undefined) {
           pMat.color.setHex(paintOverrideHex);
@@ -809,25 +825,26 @@ function enhanceCarMaterials(container, config, options = {}) {
       // 7. Chrome / Alloy / Exhaust / Metal trim
       if (role === 'metal') {
         const mMat = toPhysicalMaterial(mat, {
-          roughness: Math.min(mat.roughness !== undefined ? mat.roughness : 0.25, 0.25),
-          metalness: Math.max(mat.metalness !== undefined ? mat.metalness : 0.78, 0.78),
-          clearcoat: 0.45,
-          clearcoatRoughness: 0.10,
-          envMapIntensity: 1.35,
+          roughness: Math.min(mat.roughness !== undefined ? mat.roughness : 0.20, 0.20),
+          metalness: Math.max(mat.metalness !== undefined ? mat.metalness : 0.84, 0.84),
+          clearcoat: 0.55,
+          clearcoatRoughness: 0.08,
+          envMapIntensity: 1.72,
         });
         mMat.userData.redlineRole = role;
         upgradedCache.set(cacheKey, mMat);
         return mMat;
       }
 
-      // 8. General exterior/trim materials — clean night reflections, never blown out or transmissive!
+      // 8. General exterior/interior trim materials — crisp anisotropic filtering & balanced reflections!
       const gMat = mat.clone();
       if ('envMapIntensity' in gMat) {
-        gMat.envMapIntensity = Math.min(1.15, Math.max(gMat.envMapIntensity || 0.85, 0.9));
+        gMat.envMapIntensity = Math.min(1.25, Math.max(gMat.envMapIntensity || 0.9, 0.95));
       }
       if ('transmission' in gMat && gMat.transmission > 0) {
         gMat.transmission = 0;
       }
+      boostMaterialAnisotropy(gMat, 8);
       // Keep illuminated cockpit gauges/screens readable in Driver POV while clamping non-light blooms!
       const isCockpitDisplay = /cockpit|dial|disp|dash|lcd|led_rpm|led_steer|gauge|gforce|btn_stter/i.test(mName);
       if (isCockpitDisplay && (gMat.emissiveMap || (gMat.emissive && gMat.emissive.getHex() > 0))) {
@@ -1320,27 +1337,28 @@ function buildPlayerRigShell(config, glowTexWarm, glowTexRed) {
   shadowMesh.position.y = 0.018;
   root.add(shadowMesh);
 
-  // Headlight glow sprites (positioned on actual headlight lenses)
+  // Headlight glow sprites (positioned strictly on front headlight lenses, sized realistically)
   const [hlX, hlY, hlZ] = config.headlightPos;
   const hlSpriteMat = new THREE.SpriteMaterial({
     map: glowTexWarm,
     color: 0xe6f8ff,
     transparent: true,
-    opacity: 0.68,
+    opacity: 0.62,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const hlSpriteL = new THREE.Sprite(hlSpriteMat);
-  hlSpriteL.position.set(-hlX, hlY, hlZ - 0.08);
-  hlSpriteL.scale.set(0.88, 0.48, 1);
+  hlSpriteL.position.set(-hlX, hlY, hlZ - 0.12);
+  hlSpriteL.scale.set(0.58, 0.32, 1);
   bodyGroup.add(hlSpriteL);
 
   const hlSpriteR = new THREE.Sprite(hlSpriteMat);
-  hlSpriteR.position.set(hlX, hlY, hlZ - 0.08);
-  hlSpriteR.scale.set(0.88, 0.48, 1);
+  hlSpriteR.position.set(hlX, hlY, hlZ - 0.12);
+  hlSpriteR.scale.set(0.58, 0.32, 1);
   bodyGroup.add(hlSpriteR);
 
-  // Dual-cone realistic road headlight projection beam
+  // Dual-cone forward-only road headlight projection beam anchored at front bumper (scales strictly forward into -Z!)
+  const noseZ = (config.targetLength || 4.6) * 0.5 + 0.08;
   const beamMat = new THREE.MeshBasicMaterial({
     map: getDualHeadlightBeamTexture(),
     color: 0xd8f3ff,
@@ -1349,15 +1367,17 @@ function buildPlayerRigShell(config, glowTexWarm, glowTexRed) {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const headlightBeam = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 28), beamMat);
+  const beamGeo = new THREE.PlaneGeometry(5.6, 28);
+  beamGeo.translate(0, 14, 0);
+  const headlightBeam = new THREE.Mesh(beamGeo, beamMat);
   headlightBeam.rotation.x = -Math.PI / 2;
-  headlightBeam.position.set(0, 0.032, -16.0);
+  headlightBeam.position.set(0, 0.032, -noseZ);
   root.add(headlightBeam);
 
-  // Real forward headlight SpotLight illuminating wet asphalt & traffic cars ahead
-  const headlightSpot = new THREE.SpotLight(0xe6f6ff, 58, 72, Math.PI * 0.28, 0.65, 1.3);
-  headlightSpot.position.set(0, 0.78, -2.15);
-  headlightSpot.target.position.set(0, 0.15, -30);
+  // Real forward-focused headlight SpotLight positioned ahead of front bumper so it NEVER lights up car sides/rear!
+  const headlightSpot = new THREE.SpotLight(0xe6f6ff, 60, 76, Math.PI * 0.16, 0.52, 1.3);
+  headlightSpot.position.set(0, 0.68, -(noseZ + 0.16));
+  headlightSpot.target.position.set(0, 0.0, -34);
   root.add(headlightSpot);
   root.add(headlightSpot.target);
 
