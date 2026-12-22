@@ -22,6 +22,17 @@ const DESPAWN_Z_AHEAD = -345;
 const LANE_SPEED_MIN = [36, 31, 26, 21];
 const LANE_SPEED_MAX = [46, 40, 34, 28];
 
+// Deterministic shared multiplayer lane speeds & slot spacing (identical traffic across all clients)
+const SHARED_LANE_SPEEDS = [40, 34, 28, 23];
+const SHARED_SLOT_SPACING = 96;
+
+function hashSlot32(seed, lane, slotIndex) {
+  let h = (seed ^ Math.imul(lane + 1, 0x9e3779b1) ^ Math.imul(slotIndex | 0, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
 const VEHICLE_SPECS = [
   { type: 'sedan', w: 1.86, h: 1.38, l: 4.5, cabL: 2.05, cabY: 1.05, cabZ: 0.1 },
   { type: 'coupe', w: 1.9, h: 1.28, l: 4.35, cabL: 1.85, cabY: 0.98, cabZ: 0.18 },
@@ -250,7 +261,37 @@ export function createTraffic(threeScene) {
       laneChangeDelay: 0,
       laneChangeDir: 0,
       blinkTimer: 0,
+      sharedSlotKey: '',
     });
+  }
+
+  // Shared deterministic multiplayer traffic state
+  let sharedTrafficActive = false;
+  let sharedSeed = 1;
+  let sharedRoomStartTime = 0;
+  let sharedNowFn = () => Date.now();
+  const activeSharedMap = new Map(); // slotKey -> pool car
+  const desiredSharedSlots = []; // reused per-frame scratch list
+
+  function setSharedTraffic(seed, roomStartTime, getNowFn) {
+    sharedTrafficActive = true;
+    sharedSeed = (Number(seed) >>> 0) || 1337;
+    sharedRoomStartTime = Number(roomStartTime) || Date.now();
+    sharedNowFn = typeof getNowFn === 'function' ? getNowFn : () => Date.now();
+    activeSharedMap.clear();
+    for (let i = 0; i < POOL_SIZE; i++) {
+      pool[i].sharedSlotKey = '';
+      pool[i].active = false;
+      pool[i].mesh.visible = false;
+    }
+  }
+
+  function clearSharedTraffic() {
+    sharedTrafficActive = false;
+    activeSharedMap.clear();
+    for (let i = 0; i < POOL_SIZE; i++) {
+      pool[i].sharedSlotKey = '';
+    }
   }
 
   // Load all 5 real traffic GLB prototypes asynchronously and seamlessly upgrade pool slots!
@@ -378,12 +419,14 @@ export function createTraffic(threeScene) {
   }
 
   function reset(seedTraffic) {
+    activeSharedMap.clear();
     for (let i = 0; i < POOL_SIZE; i++) {
       const c = pool[i];
       c.active = false;
       c.mesh.visible = false;
       c.blinkL.visible = false;
       c.blinkR.visible = false;
+      c.sharedSlotKey = '';
     }
     combo = 1;
     comboTimer = 0;
@@ -392,7 +435,7 @@ export function createTraffic(threeScene) {
     elapsedDriving = 0;
     spawnCooldown = 0.25;
 
-    if (seedTraffic) {
+    if (seedTraffic && !sharedTrafficActive) {
       // Seed well-spaced ahead traffic so highway immediately feels alive!
       const seedZ = [-78, -112, -145, -178, -210, -242, -276];
       for (let i = 0; i < seedZ.length; i++) {
@@ -422,6 +465,10 @@ export function createTraffic(threeScene) {
       }
     }
 
+    if (sharedTrafficActive) {
+      return updateSharedTraffic(dt, physicsState, isPlaying);
+    }
+
     // Dynamic spawn pacing: scales up smoothly as speed & run duration grow
     const difficulty = Math.min(1, elapsedDriving / 90);
     const activeCount = countActive();
@@ -430,7 +477,7 @@ export function createTraffic(threeScene) {
     spawnCooldown -= dt;
     if (spawnCooldown <= 0 && activeCount < targetActive) {
       spawnOne(undefined);
-      const speedBias = Math.max(0.32, 1.05 - physicsState.speed / 120 - difficulty * 0.25);
+      const speedBias = Math.max(0.32, 1.05 - Math.max(0, physicsState.speed) / 120 - difficulty * 0.25);
       spawnCooldown = speedBias * (0.55 + Math.random() * 0.55);
     }
 
@@ -648,8 +695,184 @@ export function createTraffic(threeScene) {
     return n;
   }
 
+  function updateSharedTraffic(dt, physicsState, isPlaying) {
+    const pX = physicsState.x;
+    const pSpd = physicsState.speed;
+    const pDist = physicsState.distance;
+    const elapsedSec = Math.max(0, (sharedNowFn() - sharedRoomStartTime) * 0.001);
+
+    desiredSharedSlots.length = 0;
+
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      const laneSpeed = SHARED_LANE_SPEEDS[lane];
+      const laneShift = laneSpeed * elapsedSec;
+      const kMin = Math.floor((pDist - DESPAWN_Z_BEHIND - laneShift) / SHARED_SLOT_SPACING) - 1;
+      const kMax = Math.ceil((pDist + 315 - laneShift) / SHARED_SLOT_SPACING) + 1;
+
+      for (let k = kMin; k <= kMax; k++) {
+        const h = hashSlot32(sharedSeed, lane, k);
+        // ~54% occupancy per lane -> ~12-14 cars in view with clean weaving gaps
+        if ((h & 0xff) > 138) continue;
+
+        const jitter = (((h >>> 8) & 0x3ff) / 1024) * 42;
+        const worldDist = k * SHARED_SLOT_SPACING + jitter + laneShift;
+        const zRel = pDist - worldDist;
+        if (zRel > DESPAWN_Z_BEHIND || zRel < -325) continue;
+
+        // Keep immediate spawn window clear during menu showcase or first 1.2s of a run
+        if ((!isPlaying || elapsedDriving < 1.2) && zRel > -30 && zRel < 12 && Math.abs(LANE_CENTERS[lane] - pX) < 2.6) {
+          continue;
+        }
+
+        desiredSharedSlots.push({
+          key: `${lane}:${k}`,
+          lane,
+          x: LANE_CENTERS[lane],
+          zRel,
+          speed: laneSpeed,
+          archPref: (h >>> 18) % TRAFFIC_MODEL_CONFIGS.length,
+        });
+      }
+    }
+
+    // Keep closest POOL_SIZE vehicles
+    if (desiredSharedSlots.length > POOL_SIZE) {
+      desiredSharedSlots.sort((a, b) => Math.abs(a.zRel) - Math.abs(b.zRel));
+      desiredSharedSlots.length = POOL_SIZE;
+    }
+
+    const wantedKeys = new Set();
+    for (let i = 0; i < desiredSharedSlots.length; i++) {
+      wantedKeys.add(desiredSharedSlots[i].key);
+    }
+
+    // Release pool slots no longer in view
+    for (const [key, car] of activeSharedMap.entries()) {
+      if (!wantedKeys.has(key)) {
+        car.active = false;
+        car.mesh.visible = false;
+        car.sharedSlotKey = '';
+        activeSharedMap.delete(key);
+      }
+    }
+
+    // Assign & update visible deterministic vehicles
+    for (let i = 0; i < desiredSharedSlots.length; i++) {
+      const slot = desiredSharedSlots[i];
+      let car = activeSharedMap.get(slot.key);
+
+      if (!car) {
+        // Pick an inactive pool car matching desired archetype if possible
+        for (let p = 0; p < POOL_SIZE; p++) {
+          if (!pool[p].active && pool[p].archetypeIdx === slot.archPref) {
+            car = pool[p];
+            break;
+          }
+        }
+        if (!car) {
+          for (let p = 0; p < POOL_SIZE; p++) {
+            if (!pool[p].active) {
+              car = pool[p];
+              break;
+            }
+          }
+        }
+        if (!car) continue;
+
+        car.active = true;
+        car.sharedSlotKey = slot.key;
+        car.lane = slot.lane;
+        car.targetLane = slot.lane;
+        car.x = slot.x;
+        car.zRel = slot.zRel;
+        car.speed = slot.speed;
+        car.desiredSpeed = slot.speed;
+        car.nearMissed = false;
+        car.passedTrack = false;
+        car.minLatClearance = 99;
+        car.blinkL.visible = false;
+        car.blinkR.visible = false;
+        car.mesh.rotation.y = 0;
+        car.mesh.visible = true;
+        activeSharedMap.set(slot.key, car);
+      }
+
+      const prevZ = car.zRel;
+      car.x = slot.x;
+      car.zRel = slot.zRel;
+      car.speed = slot.speed;
+      car.mesh.position.set(car.x, 0, car.zRel);
+      car.mesh.rotation.y = 0;
+
+      if (!isPlaying || physicsState.crashed) continue;
+
+      const absDX = Math.abs(pX - car.x);
+      const absDZ = Math.abs(car.zRel);
+      const hitHalfW = (PLAYER_HALF_W + car.halfW) * 0.87;
+      const hitHalfL = (PLAYER_HALF_L + car.halfL) * 0.88;
+
+      if (absDX < hitHalfW && absDZ < hitHalfL) {
+        stepResult.collided = true;
+        stepResult.impactSide = car.x >= pX ? 1 : -1;
+        continue;
+      }
+
+      const overlapZ = PLAYER_HALF_L + car.halfL + 1.2;
+      if (absDZ < overlapZ) {
+        car.passedTrack = true;
+        const latClearance = absDX - (PLAYER_HALF_W + car.halfW);
+        if (latClearance < car.minLatClearance) {
+          car.minLatClearance = latClearance;
+        }
+      }
+
+      if (
+        !car.nearMissed &&
+        car.passedTrack &&
+        prevZ < 1.2 &&
+        car.zRel >= 1.2 &&
+        pSpd >= 24 &&
+        car.minLatClearance < 1.55
+      ) {
+        car.nearMissed = true;
+        const clearance = Math.max(0, car.minLatClearance);
+        let tier = 1;
+        let basePts = 160;
+        if (clearance < 0.45) {
+          tier = 3;
+          basePts = 520;
+        } else if (clearance < 0.9) {
+          tier = 2;
+          basePts = 310;
+        }
+
+        combo = Math.min(12, combo + 1);
+        if (combo > maxCombo) maxCombo = combo;
+        comboTimer = COMBO_DURATION;
+        nearMissCount += 1;
+
+        const speedMult = 1 + pSpd / 52;
+        const tcsOffMult = physicsState.tcsEnabled ? 1.0 : 1.25;
+        const pts = basePts * speedMult * combo * tcsOffMult;
+
+        stepResult.nearMissTriggered = true;
+        stepResult.nearMissTier = tier;
+        stepResult.nearMissPoints = pts;
+        stepResult.tcsOffBonus = !physicsState.tcsEnabled;
+      }
+    }
+
+    stepResult.combo = combo;
+    stepResult.comboRatio = combo > 1 ? comboTimer / COMBO_DURATION : 0;
+    stepResult.nearMissCount = nearMissCount;
+    stepResult.maxCombo = maxCombo;
+    return stepResult;
+  }
+
   return {
     reset,
     update,
+    setSharedTraffic,
+    clearSharedTraffic,
   };
 }

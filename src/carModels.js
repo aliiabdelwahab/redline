@@ -15,7 +15,7 @@ function getLoader() {
   loader.setMeshoptDecoder(MeshoptDecoder);
   try {
     const draco = new DRACOLoader();
-    draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+    draco.setDecoderPath('./vendor/three/addons/libs/draco/gltf/');
     loader.setDRACOLoader(draco);
   } catch {
     // Draco optional — Meshopt models load without it

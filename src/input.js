@@ -143,6 +143,7 @@ export function createInput(callbacks) {
     left: false,
     right: false,
     flash: false,
+    lastSteerDir: 0, // -1 left, 1 right — makes rapid A/D counter-steering feel instant
   };
 
   // Gyroscope state
@@ -899,7 +900,20 @@ export function createInput(callbacks) {
   }
 
   // ---- Desktop Keyboard Controls ----
+  function isTypingInTextField(e) {
+    const el = e.target;
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+      const type = (el.type || 'text').toLowerCase();
+      return type !== 'range' && type !== 'button' && type !== 'checkbox';
+    }
+    return Boolean(el.isContentEditable);
+  }
+
   window.addEventListener('keydown', (e) => {
+    if (isTypingInTextField(e)) return;
     const code = e.code;
     if (
       code === 'ArrowUp' ||
@@ -919,8 +933,10 @@ export function createInput(callbacks) {
       keys.brake = true;
     } else if (code === 'KeyA' || code === 'ArrowLeft') {
       keys.left = true;
+      keys.lastSteerDir = -1;
     } else if (code === 'KeyD' || code === 'ArrowRight') {
       keys.right = true;
+      keys.lastSteerDir = 1;
     } else if (code === 'Space') {
       keys.handbrake = true;
     } else if (code === 'KeyF') {
@@ -951,6 +967,7 @@ export function createInput(callbacks) {
   });
 
   window.addEventListener('keyup', (e) => {
+    if (isTypingInTextField(e)) return;
     const code = e.code;
     if (code === 'KeyW' || code === 'ArrowUp') {
       keys.gas = false;
@@ -958,8 +975,12 @@ export function createInput(callbacks) {
       keys.brake = false;
     } else if (code === 'KeyA' || code === 'ArrowLeft') {
       keys.left = false;
+      if (keys.right) keys.lastSteerDir = 1;
+      else keys.lastSteerDir = 0;
     } else if (code === 'KeyD' || code === 'ArrowRight') {
       keys.right = false;
+      if (keys.left) keys.lastSteerDir = -1;
+      else keys.lastSteerDir = 0;
     } else if (code === 'Space') {
       keys.handbrake = false;
     } else if (code === 'KeyF') {
@@ -981,6 +1002,7 @@ export function createInput(callbacks) {
     keys.left = false;
     keys.right = false;
     keys.flash = false;
+    keys.lastSteerDir = 0;
     controls.flashHeld = false;
     prevBtnState.fill(0);
     if (gasEl) gasEl.classList.remove('pressed');
@@ -1005,7 +1027,14 @@ export function createInput(callbacks) {
     }
 
     // Priority: active keyboard > active touch pad > active steering wheel/gamepad > gyroscope
-    const keySteer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    let keySteer = 0;
+    if (keys.left && keys.right) {
+      keySteer = keys.lastSteerDir;
+    } else if (keys.right) {
+      keySteer = 1;
+    } else if (keys.left) {
+      keySteer = -1;
+    }
     if (keySteer !== 0) {
       controls.steer = keySteer;
       controls.steerTouchActive = false;

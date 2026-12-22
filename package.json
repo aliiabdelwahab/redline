@@ -1,0 +1,68 @@
+{
+  "name": "redline",
+  "version": "1.0.1",
+  "description": "Redline — High-speed 3D night highway driving game for Web/PWA and Windows Desktop.",
+  "author": "aliiabdelwahab",
+  "main": "electron/main.js",
+  "scripts": {
+    "pc:dev": "electron .",
+    "pc:build": "electron-builder --win portable nsis --publish never",
+    "pc:publish": "electron-builder --win portable nsis --publish always"
+  },
+  "build": {
+    "appId": "com.redline.desktop",
+    "productName": "Redline",
+    "asar": true,
+    "directories": {
+      "output": "dist-pc"
+    },
+    "files": [
+      "index.html",
+      "style.css",
+      "manifest.json",
+      "sw.js",
+      "CREDITS.md",
+      "src/**/*",
+      "assets/**/*",
+      "icons/**/*",
+      "vendor/**/*",
+      "electron/**/*",
+      "!.git/**/*",
+      "!dist-pc/**/*"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "aliiabdelwahab",
+        "repo": "redline",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-Portable.${ext}"
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Redline"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "electron-updater": "^6.8.11"
+  }
+}

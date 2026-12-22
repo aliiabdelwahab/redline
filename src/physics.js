@@ -10,6 +10,8 @@ export const PLAYER_HALF_L = 2.22;
 export const MAX_PLAYER_X = GUARDRAIL_X - PLAYER_HALF_W - 0.14; // 7.85m
 
 export const MAX_GEAR = 7;
+export const REVERSE_TOP_SPEED = 16.7; // ~60 km/h reverse gear top speed
+const REVERSE_ACCEL = 11.5;
 
 // Playable Vehicle Presets (authentic drivetrain, gearing, shift timing, and redline)
 export const CAR_PRESETS = Object.freeze({
@@ -166,6 +168,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
     speedKmh: 130,
     distance: 0,
     gear: 3,
+    inReverse: false,
     maxGear: activeCar.maxGear,
     pdkManual: false, // false = AUTO (with paddle override), true = MANUAL
     rpm: 0.65,
@@ -206,9 +209,12 @@ export function createPhysics(initialCarId = 'gt3rs') {
   };
 
   function speedToRpmUnclamped(speed, gear) {
+    if (gear === 0) {
+      return activeCar.idleRpm + (Math.abs(speed) / REVERSE_TOP_SPEED) * (activeCar.redlineRpm - activeCar.idleRpm) * 0.62;
+    }
     const g = clamp(gear, 1, activeCar.maxGear);
     const top = activeCar.gearTopSpeed[g] || activeCar.gearTopSpeed[1];
-    return activeCar.idleRpm + (speed / top) * (activeCar.redlineRpm - activeCar.idleRpm);
+    return activeCar.idleRpm + (Math.max(0, speed) / top) * (activeCar.redlineRpm - activeCar.idleRpm);
   }
 
   function speedToRpmValue(speed, gear) {
@@ -225,12 +231,18 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.redlineRpm = preset.redlineRpm;
     const maxTop = activeCar.gearTopSpeed[activeCar.maxGear];
     if (state.speed > maxTop) state.speed = maxTop;
-    let bestGear = 1;
-    for (let g = 1; g <= activeCar.maxGear; g++) {
-      bestGear = g;
-      if (state.speed <= activeCar.gearTopSpeed[g] * 0.9) break;
+    if (state.speed < 0) {
+      state.inReverse = true;
+      state.gear = 0;
+    } else {
+      state.inReverse = false;
+      let bestGear = 1;
+      for (let g = 1; g <= activeCar.maxGear; g++) {
+        bestGear = g;
+        if (state.speed <= activeCar.gearTopSpeed[g] * 0.9) break;
+      }
+      state.gear = bestGear;
     }
-    state.gear = bestGear;
     state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
     state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
     state.shiftCutTimer = 0;
@@ -249,6 +261,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.speed = 36;
     state.speedKmh = 130;
     state.gear = Math.min(3, activeCar.maxGear);
+    state.inReverse = false;
     state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
     state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
     state.steerAngle = 0;
@@ -279,12 +292,19 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.topSpeedKmh = 0;
   }
 
-  function resetForDrive() {
-    state.x = LANE_CENTERS[2];
+  function resetForDrive(spawnOptions = null) {
+    state.x =
+      spawnOptions && typeof spawnOptions.x === 'number' && Number.isFinite(spawnOptions.x)
+        ? clamp(spawnOptions.x, -MAX_PLAYER_X, MAX_PLAYER_X)
+        : LANE_CENTERS[2];
+    if (spawnOptions && typeof spawnOptions.distance === 'number' && Number.isFinite(spawnOptions.distance)) {
+      state.distance = spawnOptions.distance;
+    }
     state.vx = 0;
     state.speed = activeCar.launchSpeed;
     state.speedKmh = state.speed * 3.6;
     state.gear = activeCar.launchGear;
+    state.inReverse = false;
     state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
     state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
     state.steerAngle = 0;
@@ -332,7 +352,15 @@ export function createPhysics(initialCarId = 'gt3rs') {
   }
 
   function requestShiftUp() {
-    if (state.crashed || state.gear >= activeCar.maxGear) return false;
+    if (state.crashed) return false;
+    if (state.inReverse) {
+      if (state.speed < -1.5) return false;
+      state.inReverse = false;
+      state.gear = 1;
+      state.speed = Math.max(0, state.speed);
+      return true;
+    }
+    if (state.gear >= activeCar.maxGear) return false;
     const nextRpm = speedToRpmValue(state.speed, state.gear + 1);
     if (nextRpm < 2200 && state.speed > 5) return false;
     state.gear += 1;
@@ -346,7 +374,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
   }
 
   function requestShiftDown() {
-    if (state.crashed || state.gear <= 1) return false;
+    if (state.crashed || state.inReverse || state.gear <= 1) return false;
     const unclampedLowerRpm = speedToRpmUnclamped(state.speed, state.gear - 1);
     if (unclampedLowerRpm > activeCar.redlineRpm + 100) return false;
     state.gear -= 1;
@@ -362,6 +390,8 @@ export function createPhysics(initialCarId = 'gt3rs') {
   function triggerCrash(impactSide) {
     if (state.crashed) return;
     state.crashed = true;
+    state.inReverse = false;
+    state.speed = Math.abs(state.speed);
     const dir = impactSide >= 0 ? 1 : -1;
     state.vx = -dir * Math.max(7.5, Math.min(14, state.speed * 0.2));
     state.crashSpinVel = dir * (2.6 + Math.min(2.2, state.speed * 0.03));
@@ -458,9 +488,33 @@ export function createPhysics(initialCarId = 'gt3rs') {
       state.manualOverrideTimer = Math.max(0, state.manualOverrideTimer - dt);
     }
 
-    const gearIdx = clamp(state.gear, 1, topGear);
-    state.gear = gearIdx;
+    // Engage or exit Reverse cleanly when stopped and holding Brake/Reverse (S / ArrowDown)
+    if (!autopilot) {
+      if (!state.inReverse && state.speed <= 0.35 && brake > 0.05 && throttle < 0.05 && handbrake < 0.1) {
+        state.inReverse = true;
+        state.gear = 0;
+        state.onLimiter = false;
+      } else if (state.inReverse) {
+        if (throttle > 0.05 && state.speed >= -0.35) {
+          state.inReverse = false;
+          state.gear = 1;
+          state.speed = Math.max(0, state.speed);
+        } else if (brake < 0.05 && Math.abs(state.speed) < 0.08) {
+          state.inReverse = false;
+          state.gear = 1;
+          state.speed = 0;
+        }
+      }
+    } else if (state.inReverse) {
+      state.inReverse = false;
+      state.gear = 1;
+      state.speed = Math.max(0, state.speed);
+    }
+
+    const gearIdx = state.inReverse ? 1 : clamp(state.gear, 1, topGear);
+    if (!state.inReverse) state.gear = gearIdx;
     const gearTop = activeCar.gearTopSpeed[gearIdx];
+    const absSpeed = Math.abs(state.speed);
 
     const rpmNorm = state.rpm;
     const naTorqueCurve =
@@ -469,17 +523,17 @@ export function createPhysics(initialCarId = 'gt3rs') {
       (rpmNorm > 0.58 ? (rpmNorm - 0.58) * 0.45 : 0);
     const baseAccel = activeCar.baseAccelScale * activeCar.gearAccelMult[gearIdx] * naTorqueCurve;
 
-    const aeroDrag = activeCar.aeroDragCoeff * state.speed * state.speed;
-    const rollDrag = activeCar.rollDragBase + activeCar.rollDragSpeed * state.speed;
-    const slipDrag = Math.abs(state.slipAngle) * state.speed * 0.28;
+    const aeroDrag = activeCar.aeroDragCoeff * absSpeed * absSpeed;
+    const rollDrag = activeCar.rollDragBase + activeCar.rollDragSpeed * absSpeed;
+    const slipDrag = Math.abs(state.slipAngle) * absSpeed * 0.28;
 
     let tcsPowerCut = 1.0;
     const rawSlipDemand =
-      Math.abs(state.steerAngle) * (0.55 + throttle * 0.65) * clamp(state.speed / 36, 0.25, 1.35) +
+      Math.abs(state.steerAngle) * (0.55 + throttle * 0.65) * clamp(absSpeed / 36, 0.25, 1.35) +
       handbrake * 1.45;
 
     let tcsIntervening = false;
-    if (state.tcsEnabled && !autopilot) {
+    if (state.tcsEnabled && !autopilot && !state.inReverse) {
       if (rawSlipDemand > 0.72 || Math.abs(state.slipAngle) > 0.085) {
         tcsIntervening = true;
         tcsPowerCut = 0.86;
@@ -487,7 +541,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
     }
     state.tcsActive = tcsIntervening;
 
-    const atGearRedline = state.speed >= gearTop * 0.996;
+    const atGearRedline = !state.inReverse && state.speed >= gearTop * 0.996;
     const shouldBounceLimiter =
       atGearRedline &&
       throttle > 0.15 &&
@@ -510,28 +564,50 @@ export function createPhysics(initialCarId = 'gt3rs') {
       state.limiterPhase = 0;
     }
 
-    let longAccel = 0;
-    if (throttle > 0.01 && state.shiftCutTimer <= 0) {
-      longAccel += throttle * baseAccel * tcsPowerCut * limiterPowerMult;
-    }
-    if (brake > 0.01) {
-      longAccel -= brake * activeCar.brakeDecel;
-    }
-    if (handbrake > 0.01) {
-      longAccel -= handbrake * 12.0;
-    }
-    const engineBrake = throttle < 0.05 ? (0.45 + rpmNorm * 1.35) : 0;
-    longAccel -= aeroDrag + rollDrag + slipDrag + engineBrake;
-
     const prevSpeed = state.speed;
     const maxSpeedCap = state.pdkManual ? gearTop : activeCar.gearTopSpeed[topGear];
-    state.speed = clamp(state.speed + longAccel * dt, 0, maxSpeedCap);
+
+    if (state.inReverse) {
+      let revAccel = 0;
+      if (brake > 0.01 && throttle < 0.05) {
+        revAccel -= brake * REVERSE_ACCEL;
+      }
+      if (throttle > 0.01) {
+        revAccel += throttle * activeCar.brakeDecel;
+      }
+      if (handbrake > 0.01) {
+        revAccel += handbrake * 16.0;
+      }
+      const dragSign = state.speed < 0 ? 1 : 0;
+      revAccel += dragSign * (aeroDrag + rollDrag + 1.2);
+      state.speed = clamp(state.speed + revAccel * dt, -REVERSE_TOP_SPEED, 0);
+      if (throttle > 0.05 && state.speed >= -0.05) {
+        state.inReverse = false;
+        state.gear = 1;
+        state.speed = 0;
+      }
+    } else {
+      let longAccel = 0;
+      if (throttle > 0.01 && state.shiftCutTimer <= 0) {
+        longAccel += throttle * baseAccel * tcsPowerCut * limiterPowerMult;
+      }
+      if (brake > 0.01) {
+        longAccel -= brake * activeCar.brakeDecel;
+      }
+      if (handbrake > 0.01) {
+        longAccel -= handbrake * 12.0;
+      }
+      const engineBrake = throttle < 0.05 ? (0.45 + rpmNorm * 1.35) : 0;
+      longAccel -= aeroDrag + rollDrag + slipDrag + engineBrake;
+      state.speed = clamp(state.speed + longAccel * dt, 0, maxSpeedCap);
+    }
+
     const actualLongAccel = dt > 0.0001 ? (state.speed - prevSpeed) / dt : 0;
 
     // ---- Automatic Shift Logic (7-PDK, 7-ISR, or 6-Speed Sequential Dogbox) ----
     const coupledRpm = speedToRpmValue(state.speed, state.gear);
 
-    if (!state.pdkManual) {
+    if (!state.pdkManual && !state.inReverse) {
       const upshiftRpm = autopilot
         ? activeCar.redlineRpm * 0.74
         : throttle > 0.72
@@ -565,8 +641,11 @@ export function createPhysics(initialCarId = 'gt3rs') {
     }
 
     let targetRpmVal = speedToRpmValue(state.speed, state.gear);
-    if (state.speed < 4 && throttle > 0.1) {
+    if (!state.inReverse && state.speed < 4 && throttle > 0.1) {
       targetRpmVal = Math.max(targetRpmVal, activeCar.idleRpm + throttle * 3800);
+    }
+    if (state.inReverse && brake > 0.1) {
+      targetRpmVal = Math.max(targetRpmVal, activeCar.idleRpm + brake * 1800);
     }
     if (!state.tcsEnabled && throttle > 0.5 && Math.abs(state.slipAngle) > 0.12) {
       targetRpmVal = Math.min(activeCar.redlineRpm, targetRpmVal + 420);
@@ -584,12 +663,14 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / rpmSpan, 0, 1);
 
     // Lateral velocity & drift / slip physics
-    const speedFactor = clamp(state.speed / 12, 0, 1);
-    const highSpeedAuthority = 1.0 - clamp((state.speed - 40) / 145, 0, 0.24);
+    const absSpdNow = Math.abs(state.speed);
+    const speedFactor = clamp(absSpdNow / 12, 0, 1);
+    const highSpeedAuthority = 1.0 - clamp((absSpdNow - 40) / 145, 0, 0.24);
     const maxLateralSpeed =
       (state.tcsEnabled ? activeCar.lateralMaxOn : activeCar.lateralMaxOff) *
       speedFactor *
-      highSpeedAuthority;
+      highSpeedAuthority *
+      (state.inReverse ? 0.55 : 1.0);
 
     let targetSlip = 0;
     if (state.speed > 9) {
@@ -608,8 +689,9 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.slipAngle += (targetSlip - state.slipAngle) * Math.min(1, slipRate * dt);
     state.slipAngle = clamp(state.slipAngle, -0.44, 0.44);
 
-    const driftPush = state.tcsEnabled ? 0 : -state.slipAngle * 8.5 * speedFactor;
-    const targetVx = state.steerAngle * maxLateralSpeed + driftPush;
+    const steerDirSign = state.speed < -0.1 ? -1 : 1;
+    const driftPush = state.tcsEnabled || state.inReverse ? 0 : -state.slipAngle * 8.5 * speedFactor;
+    const targetVx = state.steerAngle * steerDirSign * maxLateralSpeed + driftPush;
     const lateralGrip = state.tcsEnabled
       ? (handbrake > 0.1 ? 8.5 : activeCar.lateralGripOn)
       : (handbrake > 0.1 ? 4.4 : activeCar.lateralGripOff);
@@ -636,7 +718,12 @@ export function createPhysics(initialCarId = 'gt3rs') {
       state.slipAngle *= 0.45;
     }
 
-    const headingFromVx = state.speed > 3 ? Math.atan2(-state.vx, state.speed * 1.15) : 0;
+    const headingFromVx =
+      state.speed > 3
+        ? Math.atan2(-state.vx, state.speed * 1.15)
+        : state.speed < -2
+          ? Math.atan2(state.vx, -state.speed * 1.35)
+          : 0;
     state.yawVisual = clamp(headingFromVx + state.slipAngle * 0.85, -0.52, 0.52);
 
     const targetRoll = clamp(state.vx * 0.0075 + state.steerAngle * 0.028, -0.1, 0.1);
@@ -652,9 +739,9 @@ export function createPhysics(initialCarId = 'gt3rs') {
 
     state.distance += state.speed * dt;
     state.wheelSpin += state.speed * dt * 2.85;
-    state.speedKmh = state.speed * 3.6;
+    state.speedKmh = Math.abs(state.speed) * 3.6;
 
-    if (!autopilot && state.speedKmh > state.topSpeedKmh) {
+    if (!autopilot && state.speed > 0 && state.speedKmh > state.topSpeedKmh) {
       state.topSpeedKmh = state.speedKmh;
     }
 

@@ -31,13 +31,33 @@ export function createHUD(callbacks) {
     onResetWheelConfig,
     onSubmitPinCode,
     onClosePinModal,
+    onTogglePause,
+    onResumeDrive,
+    onReturnToMenu,
+    onQuitDesktop,
+    onToggleTouchControls,
+    onToggleFullscreen,
+    onCheckUpdates,
+    onStartUpdate,
+    onOpenUpdateModal,
+    onDismissUpdateModal,
+    onOpenCreateRoom,
+    onOpenJoinRoom,
+    onSubmitMultiplayer,
+    onCancelMultiplayer,
+    onStartMultiplayerDrive,
+    onLeaveMultiplayer,
+    onCopyRoomCode,
   } = callbacks;
 
   const hudEl = document.getElementById('hud');
   const overlayStart = document.getElementById('overlay-start');
   const overlayCrash = document.getElementById('overlay-crash');
+  const overlayPause = document.getElementById('overlay-pause');
   const overlayWheel = document.getElementById('overlay-wheel');
   const overlayPin = document.getElementById('overlay-pin');
+  const overlayMp = document.getElementById('overlay-mp');
+  const overlayUpdate = document.getElementById('overlay-update');
   const fxFlash = document.getElementById('fx-flash');
   const fxVignette = document.getElementById('fx-vignette');
 
@@ -50,6 +70,7 @@ export function createHUD(callbacks) {
 
   const speedEl = document.getElementById('hud-speed');
   const gearEl = document.getElementById('hud-gear');
+  const gearBoxEl = gearEl ? gearEl.closest('.gear-box') : null;
   const gearLabelEl = document.getElementById('hud-gear-label');
   const tachBadgeEl = document.getElementById('hud-tach-badge');
   const rpmBar = document.getElementById('hud-rpm-bar');
@@ -88,6 +109,12 @@ export function createHUD(callbacks) {
   const hudVolumeVal = document.getElementById('hud-volume-val');
   const startVolumeSlider = document.getElementById('start-volume');
   const startVolumeVal = document.getElementById('start-volume-val');
+  const pauseVolumeSlider = document.getElementById('pause-volume');
+  const pauseVolumeVal = document.getElementById('pause-volume-val');
+  const btnPause = document.getElementById('btn-pause');
+  const pauseState = document.getElementById('pause-state');
+  const btnHudUpdate = document.getElementById('btn-hud-update');
+  const hudUpdateVer = document.getElementById('hud-update-ver');
 
   const startBrandBadge = document.getElementById('start-brand-badge');
   const carCards = overlayStart ? overlayStart.querySelectorAll('[data-car]') : [];
@@ -103,8 +130,14 @@ export function createHUD(callbacks) {
   const startBestEl = document.getElementById('start-best');
   const startSteerModeEl = document.getElementById('start-steer-mode');
   const btnStartDrive = document.getElementById('btn-start-drive');
+  const btnMpCreateOpen = document.getElementById('btn-mp-create-open');
+  const btnMpJoinOpen = document.getElementById('btn-mp-join-open');
   const btnStartGyro = document.getElementById('btn-start-gyro');
   const btnStartWheel = document.getElementById('btn-start-wheel');
+  const btnStartTouchToggle = document.getElementById('btn-start-touch-toggle');
+  const btnStartQuit = document.getElementById('btn-start-quit');
+  const btnStartUpdate = document.getElementById('btn-start-update');
+  const startUpdateText = document.getElementById('start-update-text');
   const gyroFeedbackEl = document.getElementById('gyro-feedback');
 
   const crashRecordBadge = document.getElementById('crash-record-badge');
@@ -113,6 +146,54 @@ export function createHUD(callbacks) {
   const crashNearMissesEl = document.getElementById('crash-nearmisses');
   const crashMaxComboEl = document.getElementById('crash-maxcombo');
   const btnRestart = document.getElementById('btn-restart');
+  const btnCrashMenu = document.getElementById('btn-crash-menu');
+  const btnCrashQuit = document.getElementById('btn-crash-quit');
+
+  // Pause menu elements
+  const btnPauseResume = document.getElementById('btn-pause-resume');
+  const btnPauseRestart = document.getElementById('btn-pause-restart');
+  const btnPauseFullscreen = document.getElementById('btn-pause-fullscreen');
+  const btnPauseUpdate = document.getElementById('btn-pause-update');
+  const pauseUpdateStatus = document.getElementById('pause-update-status');
+  const btnPauseMenu = document.getElementById('btn-pause-menu');
+  const btnPauseQuit = document.getElementById('btn-pause-quit');
+  const btnPauseTouchToggle = document.getElementById('btn-pause-touch-toggle');
+  const pauseMpBar = document.getElementById('pause-mp-bar');
+  const pauseMpCode = document.getElementById('pause-mp-code');
+  const pauseMpCount = document.getElementById('pause-mp-count');
+  const btnPauseLeaveMp = document.getElementById('btn-pause-leave-mp');
+
+  // HUD & Lobby Multiplayer elements
+  const hudMpPill = document.getElementById('hud-mp-pill');
+  const hudMpCode = document.getElementById('hud-mp-code');
+  const hudMpCount = document.getElementById('hud-mp-count');
+  const mpModalTitle = document.getElementById('mp-modal-title');
+  const mpViewConnect = document.getElementById('mp-view-connect');
+  const mpViewRoom = document.getElementById('mp-view-room');
+  const mpNicknameInput = document.getElementById('mp-nickname');
+  const mpCodeInputWrap = document.getElementById('mp-code-input-wrap');
+  const mpRoomCodeInput = document.getElementById('mp-room-code-input');
+  const mpFeedback = document.getElementById('mp-feedback');
+  const mpRoomFeedback = document.getElementById('mp-room-feedback');
+  const btnMpSubmit = document.getElementById('btn-mp-submit');
+  const btnMpCancel = document.getElementById('btn-mp-cancel');
+  const mpCodeDisplay = document.getElementById('mp-code-display');
+  const btnMpCopyCode = document.getElementById('btn-mp-copy-code');
+  const mpRosterCount = document.getElementById('mp-roster-count');
+  const mpRosterList = document.getElementById('mp-roster-list');
+  const btnMpDrive = document.getElementById('btn-mp-drive');
+  const btnMpLeave = document.getElementById('btn-mp-leave');
+
+  // In-game update modal elements
+  const updateBadge = document.getElementById('update-badge');
+  const updateTitle = document.getElementById('update-title');
+  const updateDesc = document.getElementById('update-desc');
+  const updateProgressWrap = document.getElementById('update-progress-wrap');
+  const updateProgressMeta = document.getElementById('update-progress-meta');
+  const updateProgressPct = document.getElementById('update-progress-pct');
+  const updateProgressFill = document.getElementById('update-progress-fill');
+  const btnUpdateInstall = document.getElementById('btn-update-install');
+  const btnUpdateLater = document.getElementById('btn-update-later');
 
   // Wheel & Pedals modal elements
   const btnWheelClose = document.getElementById('btn-wheel-close');
@@ -163,6 +244,11 @@ export function createHUD(callbacks) {
 
   let toastTimer = 0;
   let flashTimer = 0;
+  let pauseModalOpen = false;
+  let mpModalOpen = false;
+  let mpDialogMode = 'create'; // 'create' | 'join' | 'room'
+  let updateModalOpen = false;
+  let updateInstalling = false;
   let wheelModalOpen = false;
   let pinModalOpen = false;
   let pinDigits = '';
@@ -171,28 +257,96 @@ export function createHUD(callbacks) {
   let cachedGyroEnabled = false;
   let cachedGamepadConnected = false;
   let cachedGamepadIsWheel = false;
+  let cachedTouchControlsVisible = true;
 
-  // Bind UI buttons
-  if (btnStartDrive) btnStartDrive.addEventListener('click', () => onStartDrive && onStartDrive());
-  if (btnRestart) btnRestart.addEventListener('click', () => onRestartDrive && onRestartDrive());
-  if (btnStartGyro) btnStartGyro.addEventListener('click', () => onRequestGyro && onRequestGyro());
-  if (btnStartWheel) btnStartWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
-  if (btnCar) btnCar.addEventListener('click', () => onCycleCar && onCycleCar());
-  if (btnTcs) btnTcs.addEventListener('click', () => onToggleTCS && onToggleTCS());
-  if (btnPdk) btnPdk.addEventListener('click', () => onTogglePDK && onTogglePDK());
-  if (btnBeams) btnBeams.addEventListener('click', () => onCycleBeams && onCycleBeams());
-  if (btnCam) btnCam.addEventListener('click', () => onCycleCamera && onCycleCamera());
+  function blurAfterClick(el, fn) {
+    if (!el) return;
+    el.addEventListener('click', () => {
+      el.blur();
+      if (fn) fn();
+    });
+  }
+
+  // Bind UI buttons (blur pills on click so Space/Enter never re-triggers them while driving)
+  blurAfterClick(btnStartDrive, onStartDrive);
+  blurAfterClick(btnMpCreateOpen, onOpenCreateRoom);
+  blurAfterClick(btnMpJoinOpen, onOpenJoinRoom);
+  blurAfterClick(btnMpCancel, onCancelMultiplayer);
+  blurAfterClick(btnMpDrive, onStartMultiplayerDrive);
+  blurAfterClick(btnMpLeave, onLeaveMultiplayer);
+  blurAfterClick(btnPauseLeaveMp, onLeaveMultiplayer);
+  blurAfterClick(btnMpCopyCode, onCopyRoomCode);
+  if (btnMpSubmit) {
+    btnMpSubmit.addEventListener('click', () => {
+      btnMpSubmit.blur();
+      if (onSubmitMultiplayer) {
+        onSubmitMultiplayer({
+          mode: mpDialogMode,
+          name: mpNicknameInput ? mpNicknameInput.value : '',
+          roomCode: mpRoomCodeInput ? mpRoomCodeInput.value : '',
+        });
+      }
+    });
+  }
+  if (mpRoomCodeInput) {
+    mpRoomCodeInput.addEventListener('input', () => {
+      mpRoomCodeInput.value = mpRoomCodeInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+    });
+    mpRoomCodeInput.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        if (btnMpSubmit) btnMpSubmit.click();
+      }
+    });
+  }
+  if (mpNicknameInput) {
+    mpNicknameInput.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        if (mpDialogMode === 'join' && mpRoomCodeInput && mpRoomCodeInput.value.length < 4) {
+          mpRoomCodeInput.focus();
+        } else if (btnMpSubmit) {
+          btnMpSubmit.click();
+        }
+      }
+    });
+  }
+  blurAfterClick(btnRestart, onRestartDrive);
+  blurAfterClick(btnStartGyro, onRequestGyro);
+  blurAfterClick(btnStartWheel, onOpenWheelModal);
+  blurAfterClick(btnStartTouchToggle, onToggleTouchControls);
+  blurAfterClick(btnStartQuit, onQuitDesktop);
+  blurAfterClick(btnCrashMenu, onReturnToMenu);
+  blurAfterClick(btnCrashQuit, onQuitDesktop);
+  blurAfterClick(btnPause, onTogglePause);
+  blurAfterClick(btnPauseResume, onResumeDrive);
+  blurAfterClick(btnPauseRestart, onRestartDrive);
+  blurAfterClick(btnPauseFullscreen, onToggleFullscreen);
+  blurAfterClick(btnPauseUpdate, onCheckUpdates);
+  blurAfterClick(btnPauseMenu, onReturnToMenu);
+  blurAfterClick(btnPauseQuit, onQuitDesktop);
+  blurAfterClick(btnPauseTouchToggle, onToggleTouchControls);
+  blurAfterClick(btnStartUpdate, onOpenUpdateModal);
+  blurAfterClick(btnHudUpdate, onOpenUpdateModal);
+  blurAfterClick(btnUpdateInstall, onStartUpdate);
+  blurAfterClick(btnUpdateLater, onDismissUpdateModal);
+  blurAfterClick(btnCar, onCycleCar);
+  blurAfterClick(btnTcs, onToggleTCS);
+  blurAfterClick(btnPdk, onTogglePDK);
+  blurAfterClick(btnBeams, onCycleBeams);
+  blurAfterClick(btnCam, onCycleCamera);
 
   for (let i = 0; i < carCards.length; i++) {
     const card = carCards[i];
     card.addEventListener('click', () => {
+      card.blur();
       const id = card.getAttribute('data-car');
       if (id && onSelectCar) onSelectCar(id);
     });
   }
-  if (btnGyro) btnGyro.addEventListener('click', () => onToggleGyro && onToggleGyro());
-  if (btnWheel) btnWheel.addEventListener('click', () => onOpenWheelModal && onOpenWheelModal());
-  if (btnMute) btnMute.addEventListener('click', () => onToggleMute && onToggleMute());
+  blurAfterClick(btnGyro, onToggleGyro);
+  blurAfterClick(btnWheel, onOpenWheelModal);
+  blurAfterClick(btnMute, onToggleMute);
 
   function bindVolumeSlider(slider) {
     if (!slider) return;
@@ -206,7 +360,8 @@ export function createHUD(callbacks) {
   }
   bindVolumeSlider(hudVolumeSlider);
   bindVolumeSlider(startVolumeSlider);
-  if (btnWheelClose) btnWheelClose.addEventListener('click', () => onCloseWheelModal && onCloseWheelModal());
+  bindVolumeSlider(pauseVolumeSlider);
+  blurAfterClick(btnWheelClose, onCloseWheelModal);
 
   for (let i = 0; i < bindButtons.length; i++) {
     const btn = bindButtons[i];
@@ -368,10 +523,6 @@ export function createHUD(callbacks) {
     } else if (e.code === 'Delete') {
       e.preventDefault();
       handlePinClear();
-    } else if (e.code === 'Escape') {
-      e.preventDefault();
-      if (onClosePinModal) onClosePinModal();
-      else setPinModalOpen(false);
     }
   });
 
@@ -381,12 +532,42 @@ export function createHUD(callbacks) {
       startSteerModeEl.textContent = cachedGamepadIsWheel ? 'WHEEL + PEDALS' : 'GAMEPAD READY';
     } else if (cachedGyroEnabled) {
       startSteerModeEl.textContent = 'GYRO + TOUCH';
+    } else if (!cachedTouchControlsVisible) {
+      startSteerModeEl.textContent = 'KEYBOARD';
     } else {
       startSteerModeEl.textContent = 'TOUCH + KEYS';
     }
   }
 
+  function setTouchControlsDisplay(visible, isDesktopEnv) {
+    cachedTouchControlsVisible = Boolean(visible);
+    syncSteerModeChip();
+
+    if (pauseState) {
+      pauseState.textContent = isDesktopEnv ? 'ESC' : 'PAUSE';
+    }
+    if (btnPauseTouchToggle) {
+      btnPauseTouchToggle.classList.toggle('enabled', cachedTouchControlsVisible);
+      btnPauseTouchToggle.setAttribute('aria-pressed', String(cachedTouchControlsVisible));
+      btnPauseTouchToggle.textContent = cachedTouchControlsVisible ? 'ON' : 'OFF';
+    }
+    if (btnStartTouchToggle) {
+      btnStartTouchToggle.classList.toggle('enabled', cachedTouchControlsVisible);
+      btnStartTouchToggle.setAttribute('aria-pressed', String(cachedTouchControlsVisible));
+      const sp = btnStartTouchToggle.querySelector('span');
+      if (sp) sp.textContent = cachedTouchControlsVisible ? 'TOUCH UI: ON' : 'TOUCH UI: OFF';
+    }
+  }
+
+  function setFullscreenDisplay(isFullscreen) {
+    if (btnPauseFullscreen) {
+      btnPauseFullscreen.classList.toggle('enabled', Boolean(isFullscreen));
+      btnPauseFullscreen.textContent = isFullscreen ? 'WINDOWED (F11)' : 'FULLSCREEN (F11)';
+    }
+  }
+
   function showMenu(bestScore) {
+    setPauseModalOpen(false);
     if (hudEl) {
       hudEl.classList.add('hidden');
       hudEl.setAttribute('aria-hidden', 'true');
@@ -397,6 +578,7 @@ export function createHUD(callbacks) {
   }
 
   function showPlaying(bestScore) {
+    setPauseModalOpen(false);
     if (overlayStart) overlayStart.classList.remove('visible');
     if (overlayCrash) overlayCrash.classList.remove('visible');
     if (hudEl) {
@@ -404,6 +586,274 @@ export function createHUD(callbacks) {
       hudEl.setAttribute('aria-hidden', 'false');
     }
     setBestScore(bestScore);
+  }
+
+  function setPauseModalOpen(open) {
+    pauseModalOpen = Boolean(open);
+    if (overlayPause) {
+      overlayPause.classList.toggle('visible', pauseModalOpen);
+      overlayPause.setAttribute('aria-hidden', String(!pauseModalOpen));
+    }
+  }
+
+  function isPauseModalOpen() {
+    return pauseModalOpen;
+  }
+
+  function setMultiplayerModalState(open, mode = 'create', opts = {}) {
+    mpModalOpen = Boolean(open);
+    if (mode) mpDialogMode = mode;
+
+    if (overlayMp) {
+      overlayMp.classList.toggle('visible', mpModalOpen);
+      overlayMp.setAttribute('aria-hidden', String(!mpModalOpen));
+    }
+    if (!mpModalOpen) return;
+
+    const isRoomView = mpDialogMode === 'room';
+    if (mpViewConnect) mpViewConnect.classList.toggle('hidden', isRoomView);
+    if (mpViewRoom) mpViewRoom.classList.toggle('hidden', !isRoomView);
+
+    if (mpModalTitle) {
+      mpModalTitle.textContent = isRoomView
+        ? 'PRIVATE LOBBY'
+        : mpDialogMode === 'join'
+          ? 'JOIN PRIVATE ROOM'
+          : 'CREATE PRIVATE ROOM';
+    }
+    if (mpCodeInputWrap) {
+      mpCodeInputWrap.classList.toggle('hidden', mpDialogMode !== 'join');
+    }
+    if (btnMpSubmit) {
+      btnMpSubmit.disabled = Boolean(opts.busy);
+      const sp = btnMpSubmit.querySelector('span');
+      if (sp) {
+        sp.textContent = opts.busy
+          ? 'CONNECTING...'
+          : mpDialogMode === 'join'
+            ? 'JOIN ROOM'
+            : 'CREATE ROOM';
+      }
+    }
+    if (opts.nickname !== undefined && mpNicknameInput) {
+      mpNicknameInput.value = opts.nickname;
+    }
+    if (opts.clearCode && mpRoomCodeInput) {
+      mpRoomCodeInput.value = '';
+    }
+    if (opts.feedback !== undefined) {
+      setMultiplayerFeedback(opts.feedback, Boolean(opts.isError));
+    }
+
+    if (!isRoomView && !opts.busy) {
+      setTimeout(() => {
+        if (mpDialogMode === 'join' && mpRoomCodeInput) mpRoomCodeInput.focus();
+        else if (mpNicknameInput) mpNicknameInput.focus();
+      }, 30);
+    }
+  }
+
+  function setMultiplayerFeedback(message, isError = false) {
+    if (mpFeedback) {
+      mpFeedback.textContent = message || '';
+      mpFeedback.classList.toggle('error', Boolean(isError));
+    }
+    if (mpRoomFeedback) {
+      mpRoomFeedback.textContent = message || '';
+      mpRoomFeedback.classList.toggle('error', Boolean(isError));
+    }
+  }
+
+  function setMultiplayerRoster(info) {
+    const connected = Boolean(info && info.connected);
+    const code = connected ? info.roomCode || '----' : '----';
+    const players = connected && Array.isArray(info.players) ? info.players : [];
+    const countStr = `${players.length}/8`;
+
+    if (hudMpPill) hudMpPill.classList.toggle('hidden', !connected);
+    if (hudMpCode) hudMpCode.textContent = code;
+    if (hudMpCount) hudMpCount.textContent = countStr;
+
+    if (pauseMpBar) pauseMpBar.classList.toggle('hidden', !connected);
+    if (pauseMpCode) pauseMpCode.textContent = code;
+    if (pauseMpCount) pauseMpCount.textContent = countStr;
+
+    if (mpCodeDisplay) mpCodeDisplay.textContent = code;
+    if (mpRosterCount) mpRosterCount.textContent = `${players.length} / 8`;
+
+    if (mpRosterList) {
+      mpRosterList.innerHTML = '';
+      for (let i = 0; i < players.length; i++) {
+        const p = players[i];
+        const row = document.createElement('div');
+        row.className = 'mp-roster-item';
+
+        const dot = document.createElement('span');
+        dot.className = 'mp-roster-dot';
+        dot.style.background = p.color || '#38e8ff';
+        dot.style.boxShadow = `0 0 8px ${p.color || '#38e8ff'}`;
+        row.appendChild(dot);
+
+        const nameEl = document.createElement('span');
+        nameEl.textContent = p.name || 'RACER';
+        row.appendChild(nameEl);
+
+        if (p.isSelf) {
+          const you = document.createElement('span');
+          you.className = 'mp-you-tag';
+          you.textContent = 'YOU';
+          row.appendChild(you);
+        }
+
+        const carEl = document.createElement('span');
+        carEl.className = 'mp-roster-car';
+        carEl.textContent = String(p.carId || 'gt3rs').toUpperCase();
+        row.appendChild(carEl);
+
+        mpRosterList.appendChild(row);
+      }
+    }
+  }
+
+  function isMultiplayerModalOpen() {
+    return mpModalOpen;
+  }
+
+  function formatMB(bytes) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function setUpdateModalOpen(open) {
+    if (!open && updateInstalling) return;
+    updateModalOpen = Boolean(open);
+    if (overlayUpdate) {
+      overlayUpdate.classList.toggle('visible', updateModalOpen);
+      overlayUpdate.setAttribute('aria-hidden', String(!updateModalOpen));
+    }
+  }
+
+  function isUpdateModalOpen() {
+    return updateModalOpen;
+  }
+
+  function isUpdateInstalling() {
+    return updateInstalling;
+  }
+
+  function setUpdateDisplay(state) {
+    if (!state) return;
+    const status = state.status || 'idle';
+    const ver = state.version ? `v${state.version}` : 'NEW';
+    const curVer = state.currentVersion ? `v${state.currentVersion}` : '';
+    const hasUpdate =
+      status === 'available' ||
+      status === 'downloading' ||
+      status === 'installing' ||
+      (status === 'error' && Boolean(state.version));
+
+    updateInstalling = status === 'installing';
+
+    if (btnStartUpdate) {
+      btnStartUpdate.classList.toggle('hidden', !hasUpdate);
+    }
+    if (startUpdateText && hasUpdate) {
+      startUpdateText.textContent =
+        status === 'downloading'
+          ? `DOWNLOADING UPDATE ${ver} (${state.percent || 0}%)`
+          : `UPDATE ${ver} AVAILABLE — CLICK TO INSTALL`;
+    }
+    if (btnHudUpdate) {
+      btnHudUpdate.classList.toggle('hidden', !hasUpdate);
+    }
+    if (hudUpdateVer && hasUpdate) {
+      hudUpdateVer.textContent = ver;
+    }
+
+    if (btnPauseUpdate) {
+      btnPauseUpdate.classList.toggle('enabled', hasUpdate);
+      if (status === 'checking') {
+        btnPauseUpdate.textContent = 'CHECKING...';
+      } else if (hasUpdate) {
+        btnPauseUpdate.textContent = `UPDATE ${ver}`;
+      } else {
+        btnPauseUpdate.textContent = 'CHECK UPDATES';
+      }
+    }
+
+    if (pauseUpdateStatus) {
+      pauseUpdateStatus.classList.toggle('error', status === 'error');
+      if (status === 'checking' || status === 'up-to-date' || status === 'error') {
+        pauseUpdateStatus.textContent = state.message || '';
+      } else if (status === 'available') {
+        pauseUpdateStatus.textContent = `Redline ${ver} is ready to install.`;
+      } else if (status === 'downloading') {
+        pauseUpdateStatus.textContent = `Downloading ${ver}... ${state.percent || 0}%`;
+      } else if (status === 'installing') {
+        pauseUpdateStatus.textContent = state.message || 'Installing update...';
+      } else {
+        pauseUpdateStatus.textContent = '';
+      }
+    }
+
+    // Sync update prompt modal contents
+    const installSpan = btnUpdateInstall ? btnUpdateInstall.querySelector('span') : null;
+    if (status === 'available') {
+      if (updateBadge) updateBadge.textContent = 'SYSTEM UPDATE // NEW RELEASE';
+      if (updateTitle) updateTitle.textContent = `UPDATE ${ver} READY`;
+      if (updateDesc) {
+        updateDesc.textContent = curVer
+          ? `Redline ${ver} is available (you currently have ${curVer}). Press below to download, install, and relaunch automatically — your high scores and settings will be kept.`
+          : `Redline ${ver} is available. Press below to download, install, and relaunch automatically.`;
+      }
+      if (updateProgressWrap) updateProgressWrap.classList.add('hidden');
+      if (btnUpdateInstall) btnUpdateInstall.disabled = false;
+      if (installSpan) installSpan.textContent = 'UPDATE & INSTALL NOW';
+      if (btnUpdateLater) btnUpdateLater.classList.remove('hidden');
+    } else if (status === 'downloading') {
+      const pct = Math.max(0, Math.min(100, Math.round(state.percent || 0)));
+      if (updateBadge) updateBadge.textContent = 'SYSTEM UPDATE // DOWNLOADING';
+      if (updateTitle) updateTitle.textContent = `UPDATING TO ${ver}`;
+      if (updateDesc) {
+        updateDesc.textContent = 'Downloading update package... Redline will install and restart automatically once complete.';
+      }
+      if (updateProgressWrap) updateProgressWrap.classList.remove('hidden');
+      if (updateProgressPct) updateProgressPct.textContent = `${pct}%`;
+      if (updateProgressFill) updateProgressFill.style.transform = `scaleX(${(pct / 100).toFixed(3)})`;
+      if (updateProgressMeta) {
+        if (state.total > 0) {
+          const speedStr = state.bytesPerSecond > 0 ? ` • ${formatMB(state.bytesPerSecond)}/s` : '';
+          updateProgressMeta.textContent = `${formatMB(state.transferred || 0)} / ${formatMB(state.total)}${speedStr}`;
+        } else {
+          updateProgressMeta.textContent = 'Connecting to GitHub Releases...';
+        }
+      }
+      if (btnUpdateInstall) btnUpdateInstall.disabled = true;
+      if (installSpan) installSpan.textContent = 'DOWNLOADING...';
+      if (btnUpdateLater) btnUpdateLater.classList.remove('hidden');
+    } else if (status === 'installing') {
+      if (updateBadge) updateBadge.textContent = 'SYSTEM UPDATE // INSTALLING';
+      if (updateTitle) updateTitle.textContent = 'INSTALLING UPDATE';
+      if (updateDesc) {
+        updateDesc.textContent = state.message || `Installing Redline ${ver} and restarting automatically...`;
+      }
+      if (updateProgressWrap) updateProgressWrap.classList.remove('hidden');
+      if (updateProgressPct) updateProgressPct.textContent = '100%';
+      if (updateProgressFill) updateProgressFill.style.transform = 'scaleX(1)';
+      if (updateProgressMeta) updateProgressMeta.textContent = 'Applying update...';
+      if (btnUpdateInstall) btnUpdateInstall.disabled = true;
+      if (installSpan) installSpan.textContent = 'RESTARTING...';
+      if (btnUpdateLater) btnUpdateLater.classList.add('hidden');
+    } else if (status === 'error' && state.version) {
+      if (updateBadge) updateBadge.textContent = 'SYSTEM UPDATE // ERROR';
+      if (updateTitle) updateTitle.textContent = 'UPDATE INTERRUPTED';
+      if (updateDesc) {
+        updateDesc.textContent = state.message || 'Download failed. Check your internet connection and try again.';
+      }
+      if (updateProgressWrap) updateProgressWrap.classList.add('hidden');
+      if (btnUpdateInstall) btnUpdateInstall.disabled = false;
+      if (installSpan) installSpan.textContent = 'RETRY UPDATE';
+      if (btnUpdateLater) btnUpdateLater.classList.remove('hidden');
+    }
   }
 
   function showCrashSummary(summary) {
@@ -678,6 +1128,12 @@ export function createHUD(callbacks) {
     }
     if (startVolumeVal) startVolumeVal.textContent = pctStr;
 
+    if (pauseVolumeSlider) {
+      pauseVolumeSlider.value = String(pct);
+      pauseVolumeSlider.style.setProperty('--vol-pct', pctStr);
+    }
+    if (pauseVolumeVal) pauseVolumeVal.textContent = pctStr;
+
     setMuteDisplay(Boolean(muted || pct === 0));
   }
 
@@ -728,7 +1184,9 @@ export function createHUD(callbacks) {
 
     if (physicsState.gear !== lastGear) {
       lastGear = physicsState.gear;
-      if (gearEl) gearEl.textContent = String(lastGear);
+      const isRev = lastGear === 0;
+      if (gearEl) gearEl.textContent = isRev ? 'R' : String(lastGear);
+      if (gearBoxEl) gearBoxEl.classList.toggle('reverse', isRev);
     }
 
     const rpmPct = Math.round(Math.max(4, Math.min(100, physicsState.rpm * 100)));
@@ -818,6 +1276,18 @@ export function createHUD(callbacks) {
     showMenu,
     showPlaying,
     showCrashSummary,
+    setPauseModalOpen,
+    isPauseModalOpen,
+    setMultiplayerModalState,
+    setMultiplayerFeedback,
+    setMultiplayerRoster,
+    isMultiplayerModalOpen,
+    setUpdateModalOpen,
+    isUpdateModalOpen,
+    isUpdateInstalling,
+    setUpdateDisplay,
+    setTouchControlsDisplay,
+    setFullscreenDisplay,
     setWheelModalOpen,
     isWheelModalOpen,
     setPinModalOpen,

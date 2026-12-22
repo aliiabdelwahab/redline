@@ -1,4 +1,4 @@
-const CACHE_NAME = 'redline-v13';
+const CACHE_NAME = 'redline-v15';
 
 const LOCAL_ASSETS = [
   './',
@@ -8,7 +8,10 @@ const LOCAL_ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/logo.png',
+  './src/config.js',
   './src/main.js',
+  './src/multiplayer.js',
+  './src/remoteCars.js',
   './src/physics.js',
   './src/scene.js',
   './src/carModels.js',
@@ -55,8 +58,13 @@ self.addEventListener('fetch', (event) => {
   const isSameOrigin = url.origin === self.location.origin;
 
   if (isSameOrigin) {
-    // Cache-first for static PNG icons & 3D GLB car models so high-detail vehicles load instantaneously after first fetch
-    if (url.pathname.endsWith('.png') || url.pathname.endsWith('.glb')) {
+    // Cache-first for static PNG icons, 3D GLB car models, and vendored Three.js / Draco offline runtime
+    if (
+      url.pathname.endsWith('.png') ||
+      url.pathname.endsWith('.glb') ||
+      url.pathname.endsWith('.wasm') ||
+      url.pathname.includes('/vendor/')
+    ) {
       event.respondWith(
         caches.match(request, { ignoreSearch: true }).then((cached) => {
           if (cached) return cached;

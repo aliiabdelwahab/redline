@@ -1851,10 +1851,21 @@ export function createScene(canvas, options = {}) {
     return CAMERA_MODES[cameraModeIdx];
   }
 
-  function handleResize() {
-    const w = window.innerWidth;
-    const h = Math.max(1, window.innerHeight);
+  let lastResizeW = -1;
+  let lastResizeH = -1;
+  let lastResizeDpr = -1;
+
+  function handleResize(force = false) {
+    const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth));
+    const h = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (!force && w === lastResizeW && h === lastResizeH && dpr === lastResizeDpr) {
+      return;
+    }
+    lastResizeW = w;
+    lastResizeH = h;
+    lastResizeDpr = dpr;
+
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
@@ -1868,31 +1879,51 @@ export function createScene(canvas, options = {}) {
     }
   }
 
-  window.addEventListener('resize', handleResize);
-  window.addEventListener('orientationchange', () => {
-    setTimeout(handleResize, 120);
+  window.addEventListener('resize', () => handleResize(false));
+  document.addEventListener('fullscreenchange', () => {
+    handleResize(true);
+    setTimeout(() => handleResize(true), 80);
   });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => handleResize(true), 120);
+  });
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => handleResize(false));
+    ro.observe(document.documentElement);
+  }
+
+  function posMod(n, m) {
+    return ((n % m) + m) % m;
+  }
+
+  function renderCurrent() {
+    if (composer) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
+  }
 
   function update(dt, physicsState, flashHeld = false) {
     const dist = physicsState.distance;
-    const speed = physicsState.speed;
+    const speed = Math.abs(physicsState.speed);
     strobeClock += dt;
 
     // 1. Scroll wet night asphalt & roughness map smoothly toward camera (+V increases offset.y)
     const metersPerRepeat = ROAD_LENGTH / 16;
-    const roadOffsetY = (dist / metersPerRepeat) % 1;
+    const roadOffsetY = posMod(dist / metersPerRepeat, 1);
     asphaltTex.offset.y = roadOffsetY;
     asphaltRoughTex.offset.y = roadOffsetY;
 
     // 2. Scroll pooled guardrail posts
-    const postOffset = dist % POST_SPACING;
+    const postOffset = posMod(dist, POST_SPACING);
     for (let i = 0; i < POST_COUNT; i++) {
       const z = 34 - i * POST_SPACING + postOffset;
       postPairs[i].position.z = z > 36 ? z - POST_LOOP : z;
     }
 
     // 3. Scroll pooled streetlights + leapfrog dynamic overhead PointLights across car clearcoat!
-    const lightOffset = dist % LIGHT_SPACING;
+    const lightOffset = posMod(dist, LIGHT_SPACING);
     for (let i = 0; i < LIGHT_COUNT; i++) {
       let z = 32 - i * LIGHT_SPACING + lightOffset;
       if (z > 36) z -= LIGHT_LOOP;
@@ -1909,7 +1940,7 @@ export function createScene(canvas, options = {}) {
     moonDir.target.updateMatrixWorld();
 
     // 4. Scroll overhead highway gantries
-    const gantryOffset = dist % GANTRY_LOOP;
+    const gantryOffset = posMod(dist, GANTRY_LOOP);
     for (let i = 0; i < GANTRY_COUNT; i++) {
       let z = -60 - i * GANTRY_SPACING + gantryOffset;
       if (z > 32) z -= GANTRY_LOOP;
@@ -2112,7 +2143,7 @@ export function createScene(canvas, options = {}) {
 
     // 6. Camera modes & dynamic speed FOV (strictly using pre-allocated vectors)
     const mode = CAMERA_MODES[cameraModeIdx];
-    const speedRatio = Math.min(1, speed / 88);
+    const speedRatio = Math.min(1, Math.max(0, physicsState.speed) / 88);
 
     camShake = Math.max(0, camShake - dt * 2.6);
     const shakeAmp = camShake * camShake * 0.28 + speedRatio * speedRatio * 0.014;
@@ -2169,6 +2200,8 @@ export function createScene(canvas, options = {}) {
     cycleBeamMode,
     getBeamMode,
     update,
+    renderCurrent,
+    resize: () => handleResize(true),
     emitSparks,
     addCameraShake,
     cycleCameraMode,

@@ -22,13 +22,27 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/addons/",
+        "@colyseus/sdk": "./vendor/colyseus/index.js"
       }
     }
   </script>
 </head>
 <body>
+  <!-- Borderless Desktop Window Bar (Electron PC only; hidden in fullscreen & web/PWA) -->
+  <div id="desktop-titlebar" class="desktop-titlebar" aria-label="Window Controls">
+    <div class="desktop-titlebar-drag">
+      <span class="desktop-titlebar-dot"></span>
+      <span class="desktop-titlebar-title">REDLINE // PC EDITION</span>
+    </div>
+    <div class="desktop-titlebar-controls">
+      <button id="desktop-btn-min" class="win-ctrl-btn" type="button" title="Minimize" aria-label="Minimize Window">&#8211;</button>
+      <button id="desktop-btn-fs" class="win-ctrl-btn" type="button" title="Toggle Fullscreen (F11)" aria-label="Toggle Fullscreen">&#9723;</button>
+      <button id="desktop-btn-close" class="win-ctrl-btn win-ctrl-close" type="button" title="Quit to Desktop" aria-label="Quit to Desktop">&times;</button>
+    </div>
+  </div>
+
   <canvas id="game-canvas" aria-label="Redline 3D Highway Canvas"></canvas>
 
   <!-- Subtle speed vignette & crash flash -->
@@ -58,41 +72,26 @@
               <div id="hud-combo-bar" class="combo-bar-fill"></div>
             </div>
           </div>
+          <div id="hud-mp-pill" class="mp-hud-pill hidden" title="Connected Private Room">
+            <span class="mp-live-dot"></span>
+            <span class="mp-hud-label">ROOM</span>
+            <span id="hud-mp-code" class="mp-hud-code tabular">----</span>
+            <span id="hud-mp-count" class="mp-hud-count tabular">1/8</span>
+          </div>
         </div>
         <div id="hud-nearmiss" class="nearmiss-toast" aria-live="polite"></div>
       </div>
 
       <div class="utility-cluster">
-        <button id="btn-car" class="hud-pill" type="button" title="Switch Car (V)">
-          <span class="pill-label">CAR</span>
-          <span id="car-state" class="pill-state">GT3 RS</span>
-        </button>
         <button id="btn-tcs" class="hud-pill active" type="button" aria-pressed="true" title="Traction Control (T)">
           <span class="pill-dot" id="tcs-dot"></span>
           <span class="pill-label">TCS</span>
           <span id="tcs-state" class="pill-state">ON</span>
         </button>
-        <button id="btn-pdk" class="hud-pill" type="button" aria-pressed="false" title="Transmission Mode (P) — E/Q or Paddles to Shift">
-          <span id="pdk-label" class="pill-label">PDK</span>
-          <span id="pdk-state" class="pill-state">AUTO</span>
-        </button>
         <button id="btn-beams" class="hud-pill" type="button" title="High Beams / Strobe Lights (L to cycle, hold F to flash)">
           <span class="pill-dot beam-dot" id="beam-dot"></span>
           <span class="pill-label">BEAMS</span>
           <span id="beams-state" class="pill-state">LOW</span>
-        </button>
-        <button id="btn-cam" class="hud-pill" type="button" title="Switch Camera (C)">
-          <span class="pill-label">CAM</span>
-          <span id="cam-state" class="pill-state">CHASE</span>
-        </button>
-        <button id="btn-gyro" class="hud-pill" type="button" aria-pressed="false" title="Toggle Gyroscope Steering">
-          <span class="pill-label">STEER</span>
-          <span id="gyro-state" class="pill-state">TOUCH</span>
-        </button>
-        <button id="btn-wheel" class="hud-pill" type="button" title="Steering Wheel & Pedals Setup">
-          <span class="pill-dot wheel-dot" id="wheel-dot"></span>
-          <span class="pill-label">WHEEL</span>
-          <span id="wheel-state" class="pill-state">SETUP</span>
         </button>
         <div id="hud-volume-wrap" class="hud-volume-pill" title="Game Volume (M to Mute)">
           <button id="btn-mute" class="vol-mute-btn" type="button" aria-pressed="false" aria-label="Toggle Sound">
@@ -101,6 +100,15 @@
           <input id="hud-volume" class="vol-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Game Volume" />
           <span id="hud-volume-val" class="vol-val tabular">50%</span>
         </div>
+        <button id="btn-hud-update" class="hud-pill hud-update-pill hidden" type="button" title="Install Game Update">
+          <span class="pill-dot update-dot"></span>
+          <span class="pill-label">UPDATE</span>
+          <span id="hud-update-ver" class="pill-state">NEW</span>
+        </button>
+        <button id="btn-pause" class="hud-pill mobile-pause-pill" type="button" title="Pause Menu (Esc)">
+          <span class="pill-label">MENU</span>
+          <span id="pause-state" class="pill-state">PAUSE</span>
+        </button>
       </div>
     </header>
 
@@ -230,20 +238,38 @@
 
       <div class="start-actions">
         <button id="btn-start-drive" class="btn-primary" type="button">
-          <span>IGNITION // DRIVE</span>
+          <span>SOLO // DRIVE</span>
         </button>
-        <button id="btn-start-gyro" class="btn-secondary" type="button">
+        <button id="btn-mp-create-open" class="btn-mp-primary" type="button">
+          <span>CREATE PRIVATE ROOM</span>
+        </button>
+        <button id="btn-mp-join-open" class="btn-secondary" type="button">
+          <span>JOIN ROOM</span>
+        </button>
+      </div>
+      <div class="start-actions start-actions-sub">
+        <button id="btn-start-gyro" class="btn-secondary btn-compact" type="button">
           <span>ENABLE GYRO STEER</span>
         </button>
-        <button id="btn-start-wheel" class="btn-secondary" type="button">
+        <button id="btn-start-wheel" class="btn-secondary btn-compact" type="button">
           <span>WHEEL / PEDALS</span>
+        </button>
+        <button id="btn-start-touch-toggle" class="btn-secondary btn-compact pc-setting-btn" type="button" aria-pressed="false">
+          <span>TOUCH UI: OFF</span>
+        </button>
+        <button id="btn-start-quit" class="btn-danger btn-compact desktop-only" type="button">
+          <span>QUIT TO DESKTOP</span>
         </button>
       </div>
       <div id="gyro-feedback" class="gyro-feedback" aria-live="polite"></div>
+      <button id="btn-start-update" class="update-banner hidden" type="button">
+        <span class="update-banner-dot"></span>
+        <span id="start-update-text">UPDATE AVAILABLE — CLICK TO INSTALL</span>
+      </button>
 
       <div class="controls-legend">
-        <span><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS &bull; Top BEAMS / CAR</span>
-        <span><b>Desktop &amp; Wheel:</b> USB Wheel + Pedals / Paddles &bull; WASD &bull; L Beams / F Flash &bull; E/Q Shift &bull; V Car &bull; C Cam &bull; T TCS</span>
+        <span class="legend-mobile"><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS &bull; Top BEAMS / CAR</span>
+        <span class="legend-desktop"><b>PC &amp; Wheel:</b> W/&uarr; Gas &bull; S/&darr; Brake/Rev &bull; A/D Steer &bull; Space H-Brake &bull; T TCS &bull; C Cam &bull; L/F Beams &bull; E/Q Shift &bull; V Car &bull; Esc Pause &bull; F11 Fullscreen</span>
       </div>
     </div>
   </section>
@@ -277,8 +303,94 @@
         <button id="btn-restart" class="btn-primary" type="button">
           <span>DRIVE AGAIN</span>
         </button>
+        <button id="btn-crash-menu" class="btn-secondary" type="button">
+          <span>GARAGE MENU</span>
+        </button>
+        <button id="btn-crash-quit" class="btn-danger desktop-only" type="button">
+          <span>QUIT TO DESKTOP</span>
+        </button>
       </div>
       <p class="restart-hint">Press <b>R</b> or <b>Enter</b> to relaunch</p>
+    </div>
+  </section>
+
+  <!-- Pause Menu Overlay (Esc) -->
+  <section id="overlay-pause" class="overlay" aria-label="Pause Menu" aria-hidden="true">
+    <div class="panel pause-panel">
+      <div class="brand-badge">REDLINE // PAUSED</div>
+      <h2 class="pause-title">PAUSED</h2>
+
+      <div class="pause-drive-grid" aria-label="Vehicle and Camera Controls">
+        <button id="btn-car" class="hud-pill pause-ctrl-pill" type="button" title="Switch Car (V)">
+          <span class="pill-label">CAR</span>
+          <span id="car-state" class="pill-state">GT3 RS</span>
+        </button>
+        <button id="btn-pdk" class="hud-pill pause-ctrl-pill" type="button" aria-pressed="false" title="Transmission Mode (P) — E/Q or Paddles to Shift">
+          <span id="pdk-label" class="pill-label">PDK</span>
+          <span id="pdk-state" class="pill-state">AUTO</span>
+        </button>
+        <button id="btn-cam" class="hud-pill pause-ctrl-pill" type="button" title="Switch Camera (C)">
+          <span class="pill-label">CAM</span>
+          <span id="cam-state" class="pill-state">CHASE</span>
+        </button>
+        <button id="btn-wheel" class="hud-pill pause-ctrl-pill" type="button" title="Steering Wheel & Pedals Setup">
+          <span class="pill-dot wheel-dot" id="wheel-dot"></span>
+          <span class="pill-label">WHEEL</span>
+          <span id="wheel-state" class="pill-state">SETUP</span>
+        </button>
+        <button id="btn-gyro" class="hud-pill pause-ctrl-pill" type="button" aria-pressed="false" title="Toggle Gyroscope Steering">
+          <span class="pill-label">STEER</span>
+          <span id="gyro-state" class="pill-state">TOUCH</span>
+        </button>
+      </div>
+
+      <div class="pause-settings">
+        <div class="pause-setting-row">
+          <div class="pause-setting-info">
+            <span class="pause-setting-title">GAME VOLUME</span>
+            <span id="pause-volume-val" class="pause-setting-val tabular">50%</span>
+          </div>
+          <input id="pause-volume" class="vol-slider pause-vol-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Game Volume" />
+        </div>
+
+        <div class="pause-setting-row">
+          <div class="pause-setting-info">
+            <span class="pause-setting-title">ON-SCREEN TOUCH &amp; GYRO UI</span>
+            <span class="pause-setting-sub">Force mobile pedals, steer pad &amp; gyro controls visible</span>
+          </div>
+          <button id="btn-pause-touch-toggle" class="btn-secondary btn-compact" type="button" aria-pressed="false">
+            OFF
+          </button>
+        </div>
+      </div>
+
+      <div class="pause-actions">
+        <button id="btn-pause-resume" class="btn-primary" type="button">
+          <span>RESUME DRIVE</span>
+        </button>
+        <div class="pause-secondary-grid">
+          <button id="btn-pause-restart" class="btn-secondary btn-compact" type="button">RESTART RUN</button>
+          <button id="btn-pause-menu" class="btn-secondary btn-compact" type="button">GARAGE MENU</button>
+          <button id="btn-pause-fullscreen" class="btn-secondary btn-compact desktop-only" type="button">FULLSCREEN (F11)</button>
+          <button id="btn-pause-update" class="btn-secondary btn-compact desktop-only" type="button">CHECK UPDATES</button>
+        </div>
+        <div id="pause-mp-bar" class="pause-mp-bar hidden">
+          <div class="pause-mp-info">
+            <span class="mp-live-dot"></span>
+            <span>PRIVATE ROOM <b id="pause-mp-code" class="tabular">----</b> &bull; <span id="pause-mp-count">1/8</span></span>
+          </div>
+          <button id="btn-pause-leave-mp" class="btn-danger btn-compact" type="button">LEAVE ROOM</button>
+        </div>
+        <div id="pause-update-status" class="pause-update-status desktop-only" aria-live="polite"></div>
+        <button id="btn-pause-quit" class="btn-danger desktop-only" type="button">
+          <span>QUIT TO DESKTOP</span>
+        </button>
+      </div>
+
+      <div class="controls-legend pause-legend">
+        <span><b>W / &uarr;</b> Gas &bull; <b>S / &darr;</b> Brake / Reverse &bull; <b>A / D / &larr; / &rarr;</b> Steer &bull; <b>Space</b> Handbrake</span>
+        <span><b>T</b> TCS &bull; <b>C</b> Camera &bull; <b>L / F</b> Beams &bull; <b>P / E / Q</b> Shift &bull; <b>V</b> Car &bull; <b>Esc</b> Resume &bull; <b>F11</b> Fullscreen</span>
+      </div>
     </div>
   </section>
 
@@ -441,6 +553,114 @@
 
       <div class="pin-actions">
         <button id="btn-pin-cancel" class="btn-secondary btn-compact" type="button">CANCEL</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Private Room Multiplayer Lobby Modal (2-8 Players via Colyseus) -->
+  <section id="overlay-mp" class="overlay overlay-mp" aria-label="Multiplayer Private Room" aria-hidden="true">
+    <div class="panel mp-panel">
+      <div class="brand-badge">ONLINE MULTIPLAYER // 2-8 PLAYERS</div>
+      <h2 id="mp-modal-title" class="mp-title">PRIVATE ROOM</h2>
+
+      <!-- Connect / Create / Join View -->
+      <div id="mp-view-connect" class="mp-view">
+        <div class="mp-field-group">
+          <label class="mp-label" for="mp-nickname">NICKNAME</label>
+          <input
+            id="mp-nickname"
+            class="mp-input"
+            type="text"
+            maxlength="14"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="RACER"
+          />
+        </div>
+
+        <div id="mp-code-input-wrap" class="mp-field-group hidden">
+          <label class="mp-label" for="mp-room-code-input">4-LETTER ROOM CODE</label>
+          <input
+            id="mp-room-code-input"
+            class="mp-input mp-code-input tabular"
+            type="text"
+            maxlength="4"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="ABCD"
+          />
+        </div>
+
+        <div id="mp-feedback" class="mp-feedback" aria-live="polite"></div>
+
+        <div class="mp-actions">
+          <button id="btn-mp-submit" class="btn-primary" type="button">
+            <span>CREATE ROOM</span>
+          </button>
+          <button id="btn-mp-cancel" class="btn-secondary" type="button">
+            <span>BACK</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Private Room Lobby View -->
+      <div id="mp-view-room" class="mp-view hidden">
+        <div class="mp-code-card">
+          <span class="mp-code-caption">SHARE THIS 4-LETTER CODE WITH FRIENDS</span>
+          <div class="mp-code-row">
+            <span id="mp-code-display" class="mp-code-big tabular">----</span>
+            <button id="btn-mp-copy-code" class="btn-secondary btn-compact" type="button">COPY</button>
+          </div>
+        </div>
+
+        <div class="mp-roster-box">
+          <div class="mp-roster-head">
+            <span>CONNECTED RACERS</span>
+            <span id="mp-roster-count" class="tabular">1 / 8</span>
+          </div>
+          <div id="mp-roster-list" class="mp-roster-list"></div>
+        </div>
+
+        <div id="mp-room-feedback" class="mp-feedback" aria-live="polite"></div>
+
+        <div class="mp-actions">
+          <button id="btn-mp-drive" class="btn-primary" type="button">
+            <span>DRIVE HIGHWAY</span>
+          </button>
+          <button id="btn-mp-leave" class="btn-danger" type="button">
+            <span>LEAVE ROOM</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- In-Game Automatic Update Modal (Desktop PC builds only) -->
+  <section id="overlay-update" class="overlay overlay-update" aria-label="Game Update Available" aria-hidden="true">
+    <div class="panel update-panel">
+      <div id="update-badge" class="brand-badge">SYSTEM UPDATE // NEW RELEASE</div>
+      <h2 id="update-title" class="update-title">UPDATE AVAILABLE</h2>
+      <p id="update-desc" class="update-desc">
+        A new version of Redline is ready to install. Your high scores and settings will be preserved.
+      </p>
+
+      <div id="update-progress-wrap" class="update-progress-wrap hidden">
+        <div class="update-progress-head">
+          <span id="update-progress-meta" class="update-progress-meta">Preparing download...</span>
+          <span id="update-progress-pct" class="update-progress-pct tabular">0%</span>
+        </div>
+        <div class="update-progress-track">
+          <div id="update-progress-fill" class="update-progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="update-actions">
+        <button id="btn-update-install" class="btn-primary" type="button">
+          <span>UPDATE &amp; INSTALL NOW</span>
+        </button>
+        <button id="btn-update-later" class="btn-secondary" type="button">
+          <span>LATER</span>
+        </button>
       </div>
     </div>
   </section>

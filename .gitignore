@@ -1,2 +1,4 @@
 node_modules/
 dist-pc/
+server/node_modules/
+server/build/

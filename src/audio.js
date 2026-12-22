@@ -621,9 +621,10 @@ export function createAudio(initialCarId = 'gt3rs') {
     const rpmNorm = physicsState.rpm;
     const blipMax = carId === 'svj' ? 0.18 : 0.14;
     const blipBoost = physicsState.blipTimer > 0 ? Math.min(1, physicsState.blipTimer / blipMax) : 0;
-    const load = Math.max(physicsState.throttle, blipBoost);
-    const speed = physicsState.speed;
-    const gear = physicsState.gear || 1;
+    const revLoad = physicsState.inReverse ? physicsState.brake * 0.65 : 0;
+    const load = Math.max(physicsState.throttle, blipBoost, revLoad);
+    const speed = Math.abs(physicsState.speed);
+    const gear = physicsState.gear > 0 ? physicsState.gear : 1;
     const modeScale = isPlaying ? 1.0 : 0.25;
     const fCrank = rpmVal / 60;
 
