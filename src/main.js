@@ -427,10 +427,13 @@ function init() {
     onRosterChange: (info) => {
       hud.setMultiplayerRoster(info);
     },
-    onDisconnected: () => {
+    onDisconnected: (reason) => {
       traffic.clearSharedTraffic();
       remoteCars.clear();
-      hud.setMultiplayerFeedback('Disconnected from multiplayer server.', true);
+      hud.setMultiplayerFeedback(
+        typeof reason === 'string' && reason ? reason : 'Disconnected from multiplayer room.',
+        true
+      );
       if (hud.isMultiplayerModalOpen()) {
         hud.setMultiplayerModalState(false);
       }

@@ -160,14 +160,17 @@ function enforceOfflineSession() {
         callback({ cancel: false });
         return;
       }
-      // Allow renderer multiplayer WebSocket & Colyseus matchmake XHR/fetch connections ONLY
+      // Allow renderer multiplayer P2P signaling (PeerJS) & WebSocket connections ONLY
       // (all scripts, styles, textures, 3D models, and audio remain strictly local/offline)
       const isMultiplayerTransport =
         parsed.protocol === 'ws:' ||
         parsed.protocol === 'wss:' ||
         ((parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
           mpConnectTypes.has(details.resourceType) &&
-          (parsed.pathname.includes('/matchmake') || parsed.pathname.includes('/api/')));
+          (parsed.hostname === 'peerjs.com' ||
+            parsed.hostname.endsWith('.peerjs.com') ||
+            parsed.pathname.includes('/matchmake') ||
+            parsed.pathname.includes('/api/')));
       if (isMultiplayerTransport) {
         callback({ cancel: false });
         return;

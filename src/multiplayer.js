@@ -1,60 +1,99 @@
-// Colyseus 0.18 Multiplayer Client for Redline Private Rooms (2-8 players)
-// Works identically in Electron PC and Web/Mobile browsers; Solo mode remains 100% offline.
+// Built-in Serverless Peer-to-Peer (WebRTC) Multiplayer for Redline (2-8 players)
+// Host player's PC acts as the room host; no cloud server deployment required.
+// Works identically in Electron PC and Web/Mobile; Solo mode remains 100% offline.
 
-import { Client, Callbacks } from '@colyseus/sdk';
-import { SERVER_URL } from './config.js';
+import { Peer } from 'peerjs';
+import { P2P_ROOM_PREFIX, P2P_MAX_PLAYERS, P2P_PEER_OPTIONS } from './config.js';
 
-const SEND_INTERVAL_MS = 50; // 20 Hz transform updates (within 15-20 Hz target)
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const LANE_CENTERS = [-5.55, -1.85, 1.85, 5.55];
+const VALID_CAR_IDS = new Set(['gt3rs', 'svj', 'm3gtr', 'elantra']);
+const PLAYER_PALETTE = [
+  '#ff1e3c', // Redline Crimson
+  '#38e8ff', // Cyber Cyan
+  '#ffb020', // Apex Amber
+  '#2ee58d', // Emerald Nitro
+  '#b86bff', // Ultraviolet
+  '#ff6b9d', // Hot Magenta
+  '#ffd94a', // Racing Gold
+  '#6ab4ff', // Motorsport Blue
+];
 
-function friendlyConnectError(err, code) {
+const SEND_INTERVAL_MS = 50; // 20 Hz updates
+const HOST_BROADCAST_MS = 50; // 20 Hz host state relay
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function generateRoomCode() {
+  let code = '';
+  for (let i = 0; i < 4; i++) {
+    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+function sanitizeName(raw, fallbackIdx = 1) {
+  if (typeof raw !== 'string') return `RACER ${fallbackIdx}`;
+  const cleaned = raw.trim().replace(/[^\w\s-]/g, '').slice(0, 14).trim();
+  return cleaned.length > 0 ? cleaned.toUpperCase() : `RACER ${fallbackIdx}`;
+}
+
+function sanitizeCarId(raw) {
+  return typeof raw === 'string' && VALID_CAR_IDS.has(raw) ? raw : 'gt3rs';
+}
+
+function friendlyPeerError(err, code) {
+  const type = err?.type || '';
   const msg = String(err?.message || err || '');
   const lower = msg.toLowerCase();
-  if (lower.includes('locked') || lower.includes('full') || lower.includes('maxclients')) {
-    return `Room ${code || ''} is full (8/8 players).`;
+
+  if (type === 'peer-unavailable' || lower.includes('could not connect to peer')) {
+    return `Room ${code || ''} not found. Check the 4-letter code and make sure the host is online.`;
   }
-  if (lower.includes('not found') || lower.includes('invalid roomid') || err?.code === 4212) {
-    return `Room ${code || ''} not found. Check the 4-letter code.`;
+  if (type === 'unavailable-id') {
+    return 'Room code is already in use. Please try again.';
   }
   if (
-    lower.includes('fetch') ||
-    lower.includes('network') ||
-    lower.includes('failed') ||
-    lower.includes('econnrefused') ||
-    lower.includes('websocket')
+    type === 'network' ||
+    type === 'server-error' ||
+    type === 'socket-error' ||
+    type === 'socket-closed' ||
+    lower.includes('lost connection') ||
+    lower.includes('failed to fetch')
   ) {
-    return `Cannot reach server (${SERVER_URL}). Solo mode still works offline.`;
+    return 'Cannot connect to P2P matchmaking. Check your internet (Solo mode still works offline).';
   }
-  return msg || 'Failed to connect to multiplayer room.';
+  if (type === 'browser-incompatible') {
+    return 'WebRTC is not supported in this browser.';
+  }
+  return msg || 'Could not connect to multiplayer room.';
 }
 
 export function createMultiplayer(callbacks = {}) {
   const { onRosterChange, onDisconnected } = callbacks;
 
-  let client = null;
-  let room = null;
+  let peer = null;
+  let isHost = false;
+  let connected = false;
   let roomCode = '';
   let sessionId = '';
   let trafficSeed = 1;
   let roomStartTime = 0;
   let serverTimeOffset = 0;
   let lastSendMs = 0;
+  let colorCursor = 0;
+  let hostBroadcastTimer = null;
   let pingTimer = null;
+  let hostConn = null; // Guest -> Host DataConnection
   let leavingManually = false;
+
+  // Host -> Map<guestId, DataConnection>
+  const guestConns = new Map();
 
   // Map<sessionId, { sessionId, name, color, carId, x, z, yaw, speed, steer, brake, receivedAt }>
   const players = new Map();
-
-  // Pre-allocated outbound state packet (zero per-frame allocations)
-  const statePacket = {
-    x: 0,
-    z: 0,
-    yaw: 0,
-    speed: 0,
-    steer: 0,
-    brake: 0,
-    carId: 'gt3rs',
-  };
 
   function getServerNow() {
     return Date.now() + serverTimeOffset;
@@ -75,170 +114,405 @@ export function createMultiplayer(callbacks = {}) {
     return list;
   }
 
+  function serializeRoster() {
+    const arr = [];
+    players.forEach((p) => {
+      arr.push({
+        id: p.sessionId,
+        name: p.name,
+        color: p.color,
+        carId: p.carId,
+        x: p.x,
+        z: p.z,
+        yaw: p.yaw,
+        speed: p.speed,
+        steer: p.steer,
+        brake: p.brake,
+      });
+    });
+    return arr;
+  }
+
   function notifyRoster() {
     if (onRosterChange) {
       onRosterChange({
-        connected: Boolean(room),
+        connected,
         roomCode,
         sessionId,
+        isHost,
         players: getRosterList(),
       });
     }
   }
 
-  function upsertPlayerSnapshot(sid, src) {
+  function applyRosterFromHost(rosterArr) {
+    if (!Array.isArray(rosterArr)) return;
     const now = performance.now();
-    let snap = players.get(sid);
-    const isNew = !snap;
-    const prevName = snap ? snap.name : '';
-    const prevCar = snap ? snap.carId : '';
-    const prevColor = snap ? snap.color : '';
-
-    if (!snap) {
-      snap = {
-        sessionId: sid,
-        name: src.name || 'RACER',
-        color: src.color || '#38e8ff',
-        carId: src.carId || 'gt3rs',
-        x: Number(src.x) || 0,
-        z: Number(src.z) || 0,
-        yaw: Number(src.yaw) || 0,
-        speed: Number(src.speed) || 0,
-        steer: Number(src.steer) || 0,
-        brake: Number(src.brake) || 0,
-        receivedAt: now,
-      };
-      players.set(sid, snap);
-    } else {
-      snap.name = src.name || snap.name;
-      snap.color = src.color || snap.color;
-      snap.carId = src.carId || snap.carId;
-      snap.x = Number(src.x) || 0;
-      snap.z = Number(src.z) || 0;
-      snap.yaw = Number(src.yaw) || 0;
-      snap.speed = Number(src.speed) || 0;
-      snap.steer = Number(src.steer) || 0;
-      snap.brake = Number(src.brake) || 0;
-      snap.receivedAt = now;
-    }
-
-    if (isNew || prevName !== snap.name || prevCar !== snap.carId || prevColor !== snap.color) {
-      notifyRoster();
-    }
-  }
-
-  function syncPlayersFromState(state) {
-    if (!state || !state.players) return;
-    if (typeof state.trafficSeed === 'number' && state.trafficSeed > 0) {
-      trafficSeed = state.trafficSeed;
-    }
-    if (typeof state.roomStartTime === 'number' && state.roomStartTime > 0) {
-      roomStartTime = state.roomStartTime;
-    }
-
     const seen = new Set();
-    state.players.forEach((p, sid) => {
-      seen.add(sid);
-      upsertPlayerSnapshot(sid, p);
-    });
 
-    let removedAny = false;
-    for (const sid of players.keys()) {
+    for (let i = 0; i < rosterArr.length; i++) {
+      const item = rosterArr[i];
+      if (!item || !item.id) continue;
+      seen.add(item.id);
+      const existing = players.get(item.id);
+      if (!existing) {
+        players.set(item.id, {
+          sessionId: item.id,
+          name: item.name || 'RACER',
+          color: item.color || '#38e8ff',
+          carId: sanitizeCarId(item.carId),
+          x: Number(item.x) || 0,
+          z: Number(item.z) || 0,
+          yaw: Number(item.yaw) || 0,
+          speed: Number(item.speed) || 0,
+          steer: Number(item.steer) || 0,
+          brake: Number(item.brake) || 0,
+          receivedAt: now,
+        });
+      } else {
+        existing.name = item.name || existing.name;
+        existing.color = item.color || existing.color;
+        existing.carId = sanitizeCarId(item.carId);
+      }
+    }
+
+    for (const sid of Array.from(players.keys())) {
       if (!seen.has(sid)) {
         players.delete(sid);
-        removedAny = true;
       }
     }
-    if (removedAny) {
-      notifyRoster();
+    notifyRoster();
+  }
+
+  function applySnapshotFromHost(entries) {
+    if (!Array.isArray(entries)) return;
+    const now = performance.now();
+    for (let i = 0; i < entries.length; i++) {
+      const s = entries[i];
+      if (!s || !s.id || s.id === sessionId) continue;
+      const p = players.get(s.id);
+      if (!p) continue;
+      p.x = Number(s.x) || 0;
+      p.z = Number(s.z) || 0;
+      p.yaw = Number(s.y) || 0;
+      p.speed = Number(s.v) || 0;
+      p.steer = Number(s.s) || 0;
+      p.brake = Number(s.b) || 0;
+      if (s.c && VALID_CAR_IDS.has(s.c)) {
+        p.carId = s.c;
+      }
+      p.receivedAt = now;
     }
   }
 
-  function startClockSync(activeRoom) {
-    if (pingTimer) clearInterval(pingTimer);
-    activeRoom.onMessage('pong', (msg) => {
-      if (!msg || typeof msg.serverTime !== 'number' || typeof msg.clientTime !== 'number') return;
-      const now = Date.now();
-      const rtt = Math.max(0, now - msg.clientTime);
-      const sampleOffset = msg.serverTime - (msg.clientTime + rtt * 0.5);
-      // Smooth clock offset once initialized
-      serverTimeOffset = serverTimeOffset === 0 ? sampleOffset : serverTimeOffset * 0.7 + sampleOffset * 0.3;
-    });
-
-    const sendPing = () => {
-      if (!room || room !== activeRoom) return;
+  function broadcastToGuests(packet, excludeId = null) {
+    guestConns.forEach((conn, gid) => {
+      if (gid === excludeId || !conn || !conn.open) return;
       try {
-        activeRoom.send('ping', { clientTime: Date.now() });
+        conn.send(packet);
       } catch {
-        // Ignore transient send errors during disconnect
+        // Ignore transient write errors on closing channels
+      }
+    });
+  }
+
+  function hostBroadcastStates() {
+    if (!isHost || !connected || guestConns.size === 0) return;
+    const list = [];
+    players.forEach((p) => {
+      list.push({
+        id: p.sessionId,
+        x: Math.round(p.x * 1000) / 1000,
+        z: Math.round(p.z * 100) / 100,
+        y: Math.round(p.yaw * 1000) / 1000,
+        v: Math.round(p.speed * 100) / 100,
+        s: Math.round(p.steer * 1000) / 1000,
+        b: Math.round(p.brake * 100) / 100,
+        c: p.carId,
+      });
+    });
+    broadcastToGuests({ t: 'snap', p: list });
+  }
+
+  function setupHostIncomingConnection(conn) {
+    let guestId = conn.peer;
+    let admitted = false;
+
+    const removeGuest = () => {
+      if (!admitted) return;
+      admitted = false;
+      guestConns.delete(guestId);
+      if (players.delete(guestId)) {
+        broadcastToGuests({ t: 'roster', roster: serializeRoster() });
+        notifyRoster();
       }
     };
-    sendPing();
-    pingTimer = setInterval(sendPing, 5000);
-  }
 
-  function waitForInitialState(activeRoom, timeoutMs = 5000) {
-    return new Promise((resolve) => {
-      if (activeRoom.state && activeRoom.state.trafficSeed > 0 && activeRoom.state.roomStartTime > 0) {
-        resolve(activeRoom.state);
+    conn.on('data', (msg) => {
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.t === 'hello') {
+        if (admitted) return;
+        if (players.size >= P2P_MAX_PLAYERS) {
+          try {
+            conn.send({ t: 'reject', reason: `Room ${roomCode} is full (${P2P_MAX_PLAYERS}/${P2P_MAX_PLAYERS} players).` });
+          } catch {
+            // Ignore
+          }
+          setTimeout(() => {
+            try {
+              conn.close();
+            } catch {
+              // Ignore
+            }
+          }, 120);
+          return;
+        }
+
+        admitted = true;
+        guestId = conn.peer;
+        const slot = colorCursor++;
+        const assignedColor = PLAYER_PALETTE[slot % PLAYER_PALETTE.length];
+
+        let anchorZ = 0;
+        players.forEach((p) => {
+          if (p.z > anchorZ) anchorZ = p.z;
+        });
+
+        players.set(guestId, {
+          sessionId: guestId,
+          name: sanitizeName(msg.name, slot + 1),
+          color: assignedColor,
+          carId: sanitizeCarId(msg.carId),
+          x: LANE_CENTERS[slot % LANE_CENTERS.length],
+          z: anchorZ > 12 ? Math.max(0, anchorZ - 14 - (slot % 3) * 6) : 0,
+          yaw: 0,
+          speed: 0,
+          steer: 0,
+          brake: 0,
+          receivedAt: performance.now(),
+        });
+        guestConns.set(guestId, conn);
+
+        const roster = serializeRoster();
+        try {
+          conn.send({
+            t: 'welcome',
+            roomCode,
+            trafficSeed,
+            roomStartTime,
+            serverTime: Date.now(),
+            selfId: guestId,
+            roster,
+          });
+        } catch {
+          removeGuest();
+          return;
+        }
+
+        broadcastToGuests({ t: 'roster', roster }, guestId);
+        notifyRoster();
         return;
       }
+
+      if (!admitted) return;
+
+      if (msg.t === 'state') {
+        const p = players.get(guestId);
+        if (!p) return;
+        if (typeof msg.x === 'number' && Number.isFinite(msg.x)) p.x = clamp(msg.x, -9.5, 9.5);
+        if (typeof msg.z === 'number' && Number.isFinite(msg.z)) p.z = clamp(msg.z, -1e9, 1e9);
+        if (typeof msg.y === 'number' && Number.isFinite(msg.y)) p.yaw = clamp(msg.y, -Math.PI, Math.PI);
+        if (typeof msg.v === 'number' && Number.isFinite(msg.v)) p.speed = clamp(msg.v, -30, 140);
+        if (typeof msg.s === 'number' && Number.isFinite(msg.s)) p.steer = clamp(msg.s, -1, 1);
+        if (typeof msg.b === 'number' && Number.isFinite(msg.b)) p.brake = clamp(msg.b, 0, 1);
+        if (typeof msg.c === 'string' && VALID_CAR_IDS.has(msg.c)) p.carId = msg.c;
+        p.receivedAt = performance.now();
+        return;
+      }
+
+      if (msg.t === 'profile') {
+        const p = players.get(guestId);
+        if (!p) return;
+        if (msg.name !== undefined) p.name = sanitizeName(msg.name, 1);
+        if (msg.carId !== undefined) p.carId = sanitizeCarId(msg.carId);
+        broadcastToGuests({ t: 'roster', roster: serializeRoster() });
+        notifyRoster();
+        return;
+      }
+
+      if (msg.t === 'ping') {
+        try {
+          conn.send({ t: 'pong', ct: typeof msg.ct === 'number' ? msg.ct : 0, st: Date.now() });
+        } catch {
+          // Ignore
+        }
+      }
+    });
+
+    conn.on('close', removeGuest);
+    conn.on('error', removeGuest);
+  }
+
+  function cleanupLocalState() {
+    if (hostBroadcastTimer) {
+      clearInterval(hostBroadcastTimer);
+      hostBroadcastTimer = null;
+    }
+    if (pingTimer) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+    guestConns.forEach((conn) => {
+      try {
+        conn.close();
+      } catch {
+        // Ignore
+      }
+    });
+    guestConns.clear();
+
+    if (hostConn) {
+      try {
+        hostConn.close();
+      } catch {
+        // Ignore
+      }
+      hostConn = null;
+    }
+
+    if (peer) {
+      try {
+        peer.destroy();
+      } catch {
+        // Ignore
+      }
+      peer = null;
+    }
+
+    isHost = false;
+    connected = false;
+    roomCode = '';
+    sessionId = '';
+    serverTimeOffset = 0;
+    lastSendMs = 0;
+    colorCursor = 0;
+    players.clear();
+    notifyRoster();
+  }
+
+  async function leaveRoom() {
+    if (!peer && !connected) {
+      cleanupLocalState();
+      return;
+    }
+    leavingManually = true;
+    if (isHost) {
+      broadcastToGuests({ t: 'closed', reason: 'Host closed the room.' });
+    }
+    cleanupLocalState();
+  }
+
+  function openPeerInstance(desiredId, timeoutMs = 10000) {
+    return new Promise((resolve, reject) => {
       let settled = false;
-      const done = (st) => {
+      const p = desiredId ? new Peer(desiredId, P2P_PEER_OPTIONS) : new Peer(P2P_PEER_OPTIONS);
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          p.destroy();
+        } catch {
+          // Ignore
+        }
+        reject(new Error('Connection timed out. Check your internet (Solo mode still works offline).'));
+      }, timeoutMs);
+
+      p.once('open', (id) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolve(st || activeRoom.state);
-      };
-      const timer = setTimeout(() => done(activeRoom.state), timeoutMs);
-      activeRoom.onStateChange.once((st) => done(st));
+        resolve({ peer: p, id });
+      });
+
+      p.once('error', (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          p.destroy();
+        } catch {
+          // Ignore
+        }
+        reject(err);
+      });
     });
   }
 
-  async function attachRoom(joinedRoom) {
-    room = joinedRoom;
-    roomCode = String(joinedRoom.roomId || '').toUpperCase();
-    sessionId = joinedRoom.sessionId;
-    serverTimeOffset = 0;
-    lastSendMs = 0;
+  async function createPrivateRoom({ name, carId } = {}) {
+    await leaveRoom();
     leavingManually = false;
-    players.clear();
 
-    // Wait for initial synchronized HighwayState (trafficSeed, roomStartTime, players)
-    const initialState = await waitForInitialState(joinedRoom);
-    syncPlayersFromState(initialState);
+    let createdPeer = null;
+    let chosenCode = '';
+    let chosenId = '';
 
-    // Subscribe to Colyseus Schema 5 callbacks + state patch updates
-    try {
-      const $ = Callbacks.get(joinedRoom);
-      $.onAdd('players', (player, sid) => {
-        upsertPlayerSnapshot(sid, player);
-        $.onChange(player, () => {
-          upsertPlayerSnapshot(sid, player);
-        });
-      });
-      $.onRemove('players', (_player, sid) => {
-        players.delete(sid);
-        notifyRoster();
-      });
-    } catch {
-      // Fallback handled by onStateChange below
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const candidate = generateRoomCode();
+      const peerId = `${P2P_ROOM_PREFIX}${candidate}`;
+      try {
+        const opened = await openPeerInstance(peerId, 10000);
+        createdPeer = opened.peer;
+        chosenCode = candidate;
+        chosenId = opened.id;
+        break;
+      } catch (err) {
+        if (err && err.type === 'unavailable-id' && attempt < 7) {
+          continue;
+        }
+        throw new Error(friendlyPeerError(err, candidate));
+      }
     }
 
-    joinedRoom.onStateChange((state) => {
-      syncPlayersFromState(state);
+    if (!createdPeer) {
+      throw new Error('Could not allocate a unique room code. Please try again.');
+    }
+
+    peer = createdPeer;
+    isHost = true;
+    connected = true;
+    roomCode = chosenCode;
+    sessionId = chosenId;
+    trafficSeed = ((Math.floor(Math.random() * 0x7fffffff) ^ Date.now()) >>> 0) || 1337;
+    roomStartTime = Date.now();
+    serverTimeOffset = 0;
+    colorCursor = 1;
+
+    players.set(sessionId, {
+      sessionId,
+      name: sanitizeName(name, 1),
+      color: PLAYER_PALETTE[0],
+      carId: sanitizeCarId(carId),
+      x: LANE_CENTERS[0],
+      z: 0,
+      yaw: 0,
+      speed: 0,
+      steer: 0,
+      brake: 0,
+      receivedAt: performance.now(),
     });
 
-    joinedRoom.onLeave((code) => {
-      if (room !== joinedRoom) return;
-      const wasManual = leavingManually;
-      cleanupLocalState();
-      if (onDisconnected && !wasManual) {
-        onDisconnected(code);
-      }
+    peer.on('connection', (conn) => {
+      if (!connected || !isHost) return;
+      setupHostIncomingConnection(conn);
     });
 
-    startClockSync(joinedRoom);
+    peer.on('error', () => {
+      // Non-fatal signaling glitches shouldn't drop already-established WebRTC peers
+    });
+
+    hostBroadcastTimer = setInterval(hostBroadcastStates, HOST_BROADCAST_MS);
     notifyRoster();
 
     return {
@@ -251,65 +525,154 @@ export function createMultiplayer(callbacks = {}) {
     };
   }
 
-  function cleanupLocalState() {
-    if (pingTimer) {
-      clearInterval(pingTimer);
-      pingTimer = null;
-    }
-    room = null;
-    roomCode = '';
-    sessionId = '';
-    players.clear();
-    notifyRoster();
-  }
-
-  async function leaveRoom() {
-    if (!room) {
-      cleanupLocalState();
-      return;
-    }
-    const prev = room;
-    leavingManually = true;
-    cleanupLocalState();
-    try {
-      await prev.leave();
-    } catch {
-      // Already closed
-    }
-  }
-
-  async function createPrivateRoom({ name, carId } = {}) {
-    await leaveRoom();
-    try {
-      client = new Client(SERVER_URL);
-      const created = await client.create('highway', {
-        name: name || 'RACER',
-        carId: carId || 'gt3rs',
-      });
-      return await attachRoom(created);
-    } catch (err) {
-      cleanupLocalState();
-      throw new Error(friendlyConnectError(err));
-    }
-  }
-
   async function joinPrivateRoom({ roomCode: rawCode, name, carId } = {}) {
     const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
     if (code.length !== 4) {
       throw new Error('Enter a valid 4-letter room code.');
     }
+
     await leaveRoom();
+    leavingManually = false;
+
+    let guestPeer = null;
+    let myId = '';
     try {
-      client = new Client(SERVER_URL);
-      const joined = await client.joinById(code, {
-        name: name || 'RACER',
-        carId: carId || 'gt3rs',
-      });
-      return await attachRoom(joined);
+      const opened = await openPeerInstance(undefined, 10000);
+      guestPeer = opened.peer;
+      myId = opened.id;
     } catch (err) {
-      cleanupLocalState();
-      throw new Error(friendlyConnectError(err, code));
+      throw new Error(friendlyPeerError(err, code));
     }
+
+    peer = guestPeer;
+    const hostPeerId = `${P2P_ROOM_PREFIX}${code}`;
+
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (errOrMsg) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        cleanupLocalState();
+        reject(errOrMsg instanceof Error ? errOrMsg : new Error(String(errOrMsg)));
+      };
+
+      const timeout = setTimeout(() => {
+        fail(`Could not reach room ${code}. Make sure the host created it and both devices are online.`);
+      }, 12000);
+
+      const onPeerError = (err) => {
+        if (!settled) {
+          fail(new Error(friendlyPeerError(err, code)));
+        }
+      };
+      guestPeer.on('error', onPeerError);
+
+      const conn = guestPeer.connect(hostPeerId, {
+        reliable: true,
+        serialization: 'json',
+      });
+      hostConn = conn;
+
+      conn.on('open', () => {
+        try {
+          conn.send({
+            t: 'hello',
+            name: sanitizeName(name, 2),
+            carId: sanitizeCarId(carId),
+          });
+        } catch (e) {
+          fail(e);
+        }
+      });
+
+      conn.on('data', (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.t === 'reject') {
+          fail(msg.reason || `Could not join room ${code}.`);
+          return;
+        }
+
+        if (msg.t === 'welcome' && !settled) {
+          settled = true;
+          clearTimeout(timeout);
+
+          isHost = false;
+          connected = true;
+          roomCode = String(msg.roomCode || code).toUpperCase();
+          sessionId = msg.selfId || myId;
+          trafficSeed = Number(msg.trafficSeed) || 1337;
+          roomStartTime = Number(msg.roomStartTime) || Date.now();
+          if (typeof msg.serverTime === 'number') {
+            serverTimeOffset = msg.serverTime - Date.now();
+          }
+          applyRosterFromHost(msg.roster);
+
+          // Keep host clock offset tight for identical shared highway traffic
+          const sendPing = () => {
+            if (!hostConn || !hostConn.open) return;
+            try {
+              hostConn.send({ t: 'ping', ct: Date.now() });
+            } catch {
+              // Ignore
+            }
+          };
+          sendPing();
+          pingTimer = setInterval(sendPing, 5000);
+
+          resolve({
+            roomCode,
+            sessionId,
+            trafficSeed,
+            roomStartTime,
+            spawn: getAnchorSpawn(),
+            players: getRosterList(),
+          });
+          return;
+        }
+
+        if (!connected) return;
+
+        if (msg.t === 'roster') {
+          applyRosterFromHost(msg.roster);
+        } else if (msg.t === 'snap') {
+          applySnapshotFromHost(msg.p);
+        } else if (msg.t === 'pong') {
+          if (typeof msg.st === 'number' && typeof msg.ct === 'number') {
+            const now = Date.now();
+            const rtt = Math.max(0, now - msg.ct);
+            const sample = msg.st - (msg.ct + rtt * 0.5);
+            serverTimeOffset = serverTimeOffset === 0 ? sample : serverTimeOffset * 0.7 + sample * 0.3;
+          }
+        } else if (msg.t === 'closed') {
+          const reason = msg.reason || 'Host closed the room.';
+          cleanupLocalState();
+          if (onDisconnected && !leavingManually) {
+            onDisconnected(reason);
+          }
+        }
+      });
+
+      conn.on('close', () => {
+        if (!settled) {
+          fail(`Room ${code} closed before joining.`);
+          return;
+        }
+        if (!connected) return;
+        const wasManual = leavingManually;
+        cleanupLocalState();
+        if (onDisconnected && !wasManual) {
+          onDisconnected('Disconnected — host closed the room.');
+        }
+      });
+
+      conn.on('error', (err) => {
+        if (!settled) {
+          fail(new Error(friendlyPeerError(err, code)));
+        }
+      });
+    });
   }
 
   function getAnchorSpawn() {
@@ -332,38 +695,60 @@ export function createMultiplayer(callbacks = {}) {
         : LANE_CENTERS[idx % LANE_CENTERS.length];
 
     if (remoteCount > 0 && leaderZ > 12) {
-      // Spawn just behind the leading remote player so you immediately see them ahead!
       return { x: laneX, distance: Math.max(0, leaderZ - 14) };
     }
     return { x: laneX, distance: self && self.z > 0 ? self.z : 0 };
   }
 
   function sendState(physicsState, nowMs) {
-    if (!room || !physicsState) return;
+    if (!connected || !physicsState) return;
     if (nowMs - lastSendMs < SEND_INTERVAL_MS) return;
     lastSendMs = nowMs;
 
-    statePacket.x = physicsState.x;
-    statePacket.z = physicsState.distance;
-    statePacket.yaw = physicsState.yawVisual;
-    statePacket.speed = physicsState.speed;
-    statePacket.steer = physicsState.steerAngle;
-    statePacket.brake = physicsState.brake;
-    statePacket.carId = physicsState.carId || 'gt3rs';
-
-    try {
-      room.send('state', statePacket);
-    } catch {
-      // Ignore send failure while reconnecting/closing
+    if (isHost) {
+      const self = players.get(sessionId);
+      if (!self) return;
+      self.x = physicsState.x;
+      self.z = physicsState.distance;
+      self.yaw = physicsState.yawVisual;
+      self.speed = physicsState.speed;
+      self.steer = physicsState.steerAngle;
+      self.brake = physicsState.brake;
+      self.carId = physicsState.carId || 'gt3rs';
+      self.receivedAt = nowMs;
+    } else if (hostConn && hostConn.open) {
+      try {
+        hostConn.send({
+          t: 'state',
+          x: Math.round(physicsState.x * 1000) / 1000,
+          z: Math.round(physicsState.distance * 100) / 100,
+          y: Math.round(physicsState.yawVisual * 1000) / 1000,
+          v: Math.round(physicsState.speed * 100) / 100,
+          s: Math.round(physicsState.steerAngle * 1000) / 1000,
+          b: Math.round(physicsState.brake * 100) / 100,
+          c: physicsState.carId || 'gt3rs',
+        });
+      } catch {
+        // Ignore transient write error
+      }
     }
   }
 
   function sendProfile({ name, carId } = {}) {
-    if (!room) return;
-    try {
-      room.send('profile', { name, carId });
-    } catch {
-      // Ignore
+    if (!connected) return;
+    if (isHost) {
+      const self = players.get(sessionId);
+      if (!self) return;
+      if (name !== undefined) self.name = sanitizeName(name, 1);
+      if (carId !== undefined) self.carId = sanitizeCarId(carId);
+      broadcastToGuests({ t: 'roster', roster: serializeRoster() });
+      notifyRoster();
+    } else if (hostConn && hostConn.open) {
+      try {
+        hostConn.send({ t: 'profile', name, carId });
+      } catch {
+        // Ignore
+      }
     }
   }
 
@@ -381,7 +766,7 @@ export function createMultiplayer(callbacks = {}) {
     getRoomCode: () => roomCode,
     getTrafficSeed: () => trafficSeed,
     getRoomStartTime: () => roomStartTime,
-    isConnected: () => Boolean(room),
-    serverUrl: SERVER_URL,
+    isConnected: () => connected,
+    isHost: () => isHost,
   };
 }
