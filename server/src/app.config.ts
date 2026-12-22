@@ -28,6 +28,10 @@ const server = defineServer({
     if (process.env.NODE_ENV !== "production") {
       app.use("/monitor", monitor());
       app.use("/", playground());
+    } else {
+      app.get("/", (_req, res) => {
+        res.status(200).json({ ok: true, game: "redline", status: "online" });
+      });
     }
   },
 });

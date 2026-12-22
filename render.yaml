@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: redline-multiplayer
+    runtime: node
+    plan: free
+    rootDir: server
+    branch: pc-electron
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: node build/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
