@@ -62,7 +62,6 @@
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
-    "@colyseus/sdk": "^0.18.10",
     "electron-updater": "^6.8.11",
     "peerjs": "^1.5.5"
   }
