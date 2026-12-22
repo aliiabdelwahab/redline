@@ -12,19 +12,19 @@ import {
   getFeatheredShadowTexture,
 } from './carModels.js';
 
-const POOL_SIZE = 18;
-const SPAWN_Z_MIN = -265;
+const POOL_SIZE = 28;
+const SPAWN_Z_MIN = -255;
 const SPAWN_Z_MAX = -315;
 const DESPAWN_Z_BEHIND = 34;
 const DESPAWN_Z_AHEAD = -345;
 
-// Realistic multi-lane highway cruising speeds (m/s): left lanes faster, right lanes slower
-const LANE_SPEED_MIN = [36, 31, 26, 21];
-const LANE_SPEED_MAX = [46, 40, 34, 28];
+// Realistic multi-lane highway cruising speeds (m/s): wider variance creates rolling traffic packs!
+const LANE_SPEED_MIN = [38, 32, 25, 19];
+const LANE_SPEED_MAX = [50, 43, 36, 29];
 
-// Deterministic shared multiplayer lane speeds & slot spacing (identical traffic across all clients)
-const SHARED_LANE_SPEEDS = [40, 34, 28, 23];
-const SHARED_SLOT_SPACING = 96;
+// Deterministic shared multiplayer lane speeds & tighter slot spacing for intense highway weaving
+const SHARED_LANE_SPEEDS = [42, 35, 28, 22];
+const SHARED_SLOT_SPACING = 66;
 
 function hashSlot32(seed, lane, slotIndex) {
   let h = (seed ^ Math.imul(lane + 1, 0x9e3779b1) ^ Math.imul(slotIndex | 0, 0x85ebca6b)) >>> 0;
@@ -274,10 +274,18 @@ export function createTraffic(threeScene) {
   const desiredSharedSlots = []; // reused per-frame scratch list
 
   function setSharedTraffic(seed, roomStartTime, getNowFn) {
+    const nextSeed = (Number(seed) >>> 0) || 1337;
+    const nextStart = Number(roomStartTime) || Date.now();
+    const alreadySameSession =
+      sharedTrafficActive && sharedSeed === nextSeed && sharedRoomStartTime === nextStart;
+
     sharedTrafficActive = true;
-    sharedSeed = (Number(seed) >>> 0) || 1337;
-    sharedRoomStartTime = Number(roomStartTime) || Date.now();
+    sharedSeed = nextSeed;
+    sharedRoomStartTime = nextStart;
     sharedNowFn = typeof getNowFn === 'function' ? getNowFn : () => Date.now();
+
+    if (alreadySameSession) return;
+
     activeSharedMap.clear();
     for (let i = 0; i < POOL_SIZE; i++) {
       pool[i].sharedSlotKey = '';
@@ -320,14 +328,15 @@ export function createTraffic(threeScene) {
     });
   }
 
-  // Persistent scoring/combo state & single reusable result struct
+  // Persistent scoring/combo state & single reusable result struct (tighter skill-based progression!)
   let combo = 1;
   let comboTimer = 0;
   let maxCombo = 1;
   let nearMissCount = 0;
-  const COMBO_DURATION = 4.2;
+  const MAX_COMBO = 5;
+  const COMBO_DURATION = 2.6;
 
-  let spawnCooldown = 0.4;
+  let spawnCooldown = 0.25;
   let elapsedDriving = 0;
 
   const stepResult = {
@@ -354,13 +363,13 @@ export function createTraffic(threeScene) {
     return true;
   }
 
-  // Fairness rule: never block all 4 lanes within ±26m longitudinally
+  // Fairness rule: never block all 4 lanes within ±15m longitudinally (tight slalom gaps, never an impossible wall!)
   function wouldBlockAllLanes(candidateLane, zPos) {
     let blockedMask = 1 << candidateLane;
     for (let i = 0; i < POOL_SIZE; i++) {
       const c = pool[i];
       if (!c.active) continue;
-      if (Math.abs(c.zRel - zPos) < 26) {
+      if (Math.abs(c.zRel - zPos) < 15) {
         blockedMask |= 1 << c.lane;
         blockedMask |= 1 << c.targetLane;
       }
@@ -389,7 +398,7 @@ export function createTraffic(threeScene) {
     const startLane = Math.floor(Math.random() * LANE_COUNT);
     for (let l = 0; l < LANE_COUNT; l++) {
       const lane = (startLane + l) % LANE_COUNT;
-      if (!isLaneClearAtZ(lane, zPos, 32, null)) continue;
+      if (!isLaneClearAtZ(lane, zPos, 22, null)) continue;
       if (wouldBlockAllLanes(lane, zPos)) continue;
 
       car.active = true;
@@ -404,7 +413,7 @@ export function createTraffic(threeScene) {
       car.nearMissed = false;
       car.minLatClearance = 99;
       car.passedTrack = false;
-      car.laneChangeDelay = 2.8 + Math.random() * 5.0;
+      car.laneChangeDelay = 1.6 + Math.random() * 3.0;
       car.laneChangeDir = 0;
       car.blinkTimer = 0;
       car.blinkL.visible = false;
@@ -419,14 +428,23 @@ export function createTraffic(threeScene) {
   }
 
   function reset(seedTraffic) {
-    activeSharedMap.clear();
-    for (let i = 0; i < POOL_SIZE; i++) {
-      const c = pool[i];
-      c.active = false;
-      c.mesh.visible = false;
-      c.blinkL.visible = false;
-      c.blinkR.visible = false;
-      c.sharedSlotKey = '';
+    if (sharedTrafficActive) {
+      for (let i = 0; i < POOL_SIZE; i++) {
+        const c = pool[i];
+        c.nearMissed = false;
+        c.passedTrack = false;
+        c.minLatClearance = 99;
+      }
+    } else {
+      activeSharedMap.clear();
+      for (let i = 0; i < POOL_SIZE; i++) {
+        const c = pool[i];
+        c.active = false;
+        c.mesh.visible = false;
+        c.blinkL.visible = false;
+        c.blinkR.visible = false;
+        c.sharedSlotKey = '';
+      }
     }
     combo = 1;
     comboTimer = 0;
@@ -436,8 +454,8 @@ export function createTraffic(threeScene) {
     spawnCooldown = 0.25;
 
     if (seedTraffic && !sharedTrafficActive) {
-      // Seed well-spaced ahead traffic so highway immediately feels alive!
-      const seedZ = [-78, -112, -145, -178, -210, -242, -276];
+      // Seed dense multi-lane traffic packs right away so weaving is intense from launch!
+      const seedZ = [-65, -84, -104, -122, -142, -160, -178, -196, -214, -232, -250, -268, -286, -304];
       for (let i = 0; i < seedZ.length; i++) {
         spawnOne(seedZ[i]);
       }
@@ -469,16 +487,20 @@ export function createTraffic(threeScene) {
       return updateSharedTraffic(dt, physicsState, isPlaying);
     }
 
-    // Dynamic spawn pacing: scales up smoothly as speed & run duration grow
-    const difficulty = Math.min(1, elapsedDriving / 90);
+    // Dynamic spawn pacing: dense highway traffic that intensifies rapidly with run duration & speed!
+    const difficulty = Math.min(1, elapsedDriving / 65);
     const activeCount = countActive();
-    const targetActive = isPlaying ? Math.round(9 + difficulty * 6) : 7;
+    const targetActive = isPlaying ? Math.round(17 + difficulty * 9) : 10;
 
     spawnCooldown -= dt;
     if (spawnCooldown <= 0 && activeCount < targetActive) {
       spawnOne(undefined);
-      const speedBias = Math.max(0.32, 1.05 - Math.max(0, physicsState.speed) / 120 - difficulty * 0.25);
-      spawnCooldown = speedBias * (0.55 + Math.random() * 0.55);
+      // At very high speeds (300+ km/h), allow back-to-back spawns so traffic never thins out
+      if (activeCount < targetActive - 4) {
+        spawnOne(undefined);
+      }
+      const speedBias = Math.max(0.14, 0.62 - Math.max(0, physicsState.speed) / 160 - difficulty * 0.22);
+      spawnCooldown = speedBias * (0.35 + Math.random() * 0.35);
     }
 
     const pX = physicsState.x;
@@ -503,18 +525,18 @@ export function createTraffic(threeScene) {
       }
       car.speed += (leadSpeed - car.speed) * Math.min(1, 4 * dt);
 
-      // Autobahn courtesy: flashing HIGH beams or STROBE makes slower traffic ahead try to yield!
+      // Reluctant highway courtesy: high beams / strobe only occasionally nudge slower cars over
       if (
         isPlaying &&
         beamsHighOrStrobe &&
         !physicsState.crashed &&
         car.laneChangeDir === 0 &&
-        car.zRel < -18 &&
-        car.zRel > -74 &&
-        Math.abs(car.x - pX) < 1.9 &&
-        pSpd > car.speed + 6
+        car.zRel < -28 &&
+        car.zRel > -62 &&
+        Math.abs(car.x - pX) < 1.8 &&
+        pSpd > car.speed + 10 &&
+        Math.random() < 1.4 * dt
       ) {
-        // Prefer yielding right first, else left
         const prefDir = car.lane < LANE_COUNT - 1 ? 1 : -1;
         const altDir = -prefDir;
         const firstLane = car.lane + prefDir;
@@ -522,38 +544,38 @@ export function createTraffic(threeScene) {
         if (
           firstLane >= 0 &&
           firstLane < LANE_COUNT &&
-          isLaneClearAtZ(firstLane, car.zRel, 26, car) &&
+          isLaneClearAtZ(firstLane, car.zRel, 22, car) &&
           !wouldBlockAllLanes(firstLane, car.zRel)
         ) {
           car.laneChangeDir = prefDir;
-          car.blinkTimer = 0.28;
+          car.blinkTimer = 0.42;
         } else if (
           secondLane >= 0 &&
           secondLane < LANE_COUNT &&
-          isLaneClearAtZ(secondLane, car.zRel, 26, car) &&
+          isLaneClearAtZ(secondLane, car.zRel, 22, car) &&
           !wouldBlockAllLanes(secondLane, car.zRel)
         ) {
           car.laneChangeDir = altDir;
-          car.blinkTimer = 0.28;
+          car.blinkTimer = 0.42;
         }
       }
 
-      // Occasional signaled lane change when far enough ahead of the player
-      if (isPlaying && !physicsState.crashed && car.zRel < -48 && car.zRel > -210) {
+      // Active signaled lane changes & overtakes ahead (read amber blinkers carefully!)
+      if (isPlaying && !physicsState.crashed && car.zRel < -34 && car.zRel > -220) {
         if (car.laneChangeDir === 0) {
           car.laneChangeDelay -= dt;
           if (car.laneChangeDelay <= 0) {
-            car.laneChangeDelay = 5.5 + Math.random() * 6.0;
+            car.laneChangeDelay = 2.0 + Math.random() * 3.4;
             const dir = Math.random() < 0.5 ? -1 : 1;
             const nextLane = car.lane + dir;
             if (
               nextLane >= 0 &&
               nextLane < LANE_COUNT &&
-              isLaneClearAtZ(nextLane, car.zRel, 34, car) &&
+              isLaneClearAtZ(nextLane, car.zRel, 24, car) &&
               !wouldBlockAllLanes(nextLane, car.zRel)
             ) {
               car.laneChangeDir = dir;
-              car.blinkTimer = 0.75; // blink amber signal before moving over
+              car.blinkTimer = 0.55; // crisp amber blinker warning before moving over
             }
           }
         } else if (car.blinkTimer > 0) {
@@ -563,7 +585,7 @@ export function createTraffic(threeScene) {
           car.blinkR.visible = car.laneChangeDir > 0 && flashOn;
           if (car.blinkTimer <= 0) {
             const nextLane = car.lane + car.laneChangeDir;
-            if (isLaneClearAtZ(nextLane, car.zRel, 28, car) && !wouldBlockAllLanes(nextLane, car.zRel)) {
+            if (isLaneClearAtZ(nextLane, car.zRel, 20, car) && !wouldBlockAllLanes(nextLane, car.zRel)) {
               car.targetLane = nextLane;
             } else {
               car.laneChangeDir = 0;
@@ -582,13 +604,13 @@ export function createTraffic(threeScene) {
         }
       }
 
-      // Smooth lateral movement during lane change
+      // Brisk lateral movement during lane change
       const targetX = LANE_CENTERS[car.targetLane];
       const dxLane = targetX - car.x;
       if (Math.abs(dxLane) > 0.04) {
-        const move = Math.sign(dxLane) * Math.min(Math.abs(dxLane), 2.9 * dt);
+        const move = Math.sign(dxLane) * Math.min(Math.abs(dxLane), 3.9 * dt);
         car.x += move;
-        car.mesh.rotation.y = -Math.sign(dxLane) * 0.07;
+        car.mesh.rotation.y = -Math.sign(dxLane) * 0.085;
         const flashOn = Math.floor(elapsedDriving * 8) % 2 === 0;
         car.blinkL.visible = dxLane < 0 && flashOn;
         car.blinkR.visible = dxLane > 0 && flashOn;
@@ -615,15 +637,15 @@ export function createTraffic(threeScene) {
         continue;
       }
 
-      // Collision & Near-Miss checks (only during live driving)
-      if (!isPlaying || physicsState.crashed) continue;
+      // Collision & Near-Miss checks (only during live driving on main highway; Staging Area is safe)
+      if (!isPlaying || physicsState.crashed || pX > 9.6) continue;
 
       const absDX = Math.abs(pX - car.x);
       const absDZ = Math.abs(car.zRel);
 
-      // Fair, responsive collision bounds
-      const hitHalfW = (PLAYER_HALF_W + car.halfW) * 0.87;
-      const hitHalfL = (PLAYER_HALF_L + car.halfL) * 0.88;
+      // Tighter, less forgiving collision bounds (sloppy grazes crash!)
+      const hitHalfW = (PLAYER_HALF_W + car.halfW) * 0.94;
+      const hitHalfL = (PLAYER_HALF_L + car.halfL) * 0.93;
 
       if (absDX < hitHalfW && absDZ < hitHalfL) {
         stepResult.collided = true;
@@ -634,7 +656,7 @@ export function createTraffic(threeScene) {
       }
 
       // Track closest lateral clearance while passing alongside traffic car
-      const overlapZ = PLAYER_HALF_L + car.halfL + 1.2;
+      const overlapZ = PLAYER_HALF_L + car.halfL + 1.0;
       if (absDZ < overlapZ) {
         car.passedTrack = true;
         const latClearance = absDX - (PLAYER_HALF_W + car.halfW);
@@ -643,34 +665,34 @@ export function createTraffic(threeScene) {
         }
       }
 
-      // Trigger Near-Miss right as the traffic car passes the player's nose/tail at speed!
+      // Trigger Near-Miss only on genuinely close, high-speed overtakes (>= 125 km/h, < 1.05m gap!)
       if (
         !car.nearMissed &&
         car.passedTrack &&
         prevZ < 1.2 &&
         car.zRel >= 1.2 &&
-        pSpd >= 24 && // >= 86 km/h
-        car.minLatClearance < 1.55
+        pSpd >= 34.7 && // >= 125 km/h
+        car.minLatClearance < 1.05
       ) {
         car.nearMissed = true;
         const clearance = Math.max(0, car.minLatClearance);
         let tier = 1;
-        let basePts = 160;
-        if (clearance < 0.45) {
+        let basePts = 75;
+        if (clearance < 0.32) {
           tier = 3; // REDLINE!
-          basePts = 520;
-        } else if (clearance < 0.9) {
+          basePts = 240;
+        } else if (clearance < 0.65) {
           tier = 2; // RAZOR CLOSE
-          basePts = 310;
+          basePts = 140;
         }
 
-        combo = Math.min(12, combo + 1);
+        combo = Math.min(MAX_COMBO, combo + 1);
         if (combo > maxCombo) maxCombo = combo;
         comboTimer = COMBO_DURATION;
         nearMissCount += 1;
 
-        const speedMult = 1 + pSpd / 52;
-        const tcsOffMult = physicsState.tcsEnabled ? 1.0 : 1.25;
+        const speedMult = 1 + pSpd / 85;
+        const tcsOffMult = physicsState.tcsEnabled ? 1.0 : 1.15;
         const pts = basePts * speedMult * combo * tcsOffMult;
 
         stepResult.nearMissTriggered = true;
@@ -711,10 +733,10 @@ export function createTraffic(threeScene) {
 
       for (let k = kMin; k <= kMax; k++) {
         const h = hashSlot32(sharedSeed, lane, k);
-        // ~54% occupancy per lane -> ~12-14 cars in view with clean weaving gaps
-        if ((h & 0xff) > 138) continue;
+        // ~66% occupancy per lane with tighter 66m slots -> intense multiplayer traffic weaving!
+        if ((h & 0xff) > 168) continue;
 
-        const jitter = (((h >>> 8) & 0x3ff) / 1024) * 42;
+        const jitter = (((h >>> 8) & 0x3ff) / 1024) * 28;
         const worldDist = k * SHARED_SLOT_SPACING + jitter + laneShift;
         const zRel = pDist - worldDist;
         if (zRel > DESPAWN_Z_BEHIND || zRel < -325) continue;
@@ -733,6 +755,31 @@ export function createTraffic(threeScene) {
           archPref: (h >>> 18) % TRAFFIC_MODEL_CONFIGS.length,
         });
       }
+    }
+
+    // Prevent impossible 4-lane walls in shared multiplayer traffic while keeping tight slalom gaps
+    if (desiredSharedSlots.length >= LANE_COUNT) {
+      desiredSharedSlots.sort((a, b) => a.zRel - b.zRel);
+      for (let i = 0; i < desiredSharedSlots.length; i++) {
+        const cur = desiredSharedSlots[i];
+        if (!cur) continue;
+        let mask = 1 << cur.lane;
+        for (let j = i + 1; j < desiredSharedSlots.length; j++) {
+          const nxt = desiredSharedSlots[j];
+          if (!nxt) continue;
+          if (nxt.zRel - cur.zRel > 14) break;
+          mask |= 1 << nxt.lane;
+          if (mask === (1 << LANE_COUNT) - 1) {
+            desiredSharedSlots[j] = null;
+            break;
+          }
+        }
+      }
+      let writeIdx = 0;
+      for (let i = 0; i < desiredSharedSlots.length; i++) {
+        if (desiredSharedSlots[i]) desiredSharedSlots[writeIdx++] = desiredSharedSlots[i];
+      }
+      desiredSharedSlots.length = writeIdx;
     }
 
     // Keep closest POOL_SIZE vehicles
@@ -804,12 +851,12 @@ export function createTraffic(threeScene) {
       car.mesh.position.set(car.x, 0, car.zRel);
       car.mesh.rotation.y = 0;
 
-      if (!isPlaying || physicsState.crashed) continue;
+      if (!isPlaying || physicsState.crashed || pX > 9.6) continue;
 
       const absDX = Math.abs(pX - car.x);
       const absDZ = Math.abs(car.zRel);
-      const hitHalfW = (PLAYER_HALF_W + car.halfW) * 0.87;
-      const hitHalfL = (PLAYER_HALF_L + car.halfL) * 0.88;
+      const hitHalfW = (PLAYER_HALF_W + car.halfW) * 0.94;
+      const hitHalfL = (PLAYER_HALF_L + car.halfL) * 0.93;
 
       if (absDX < hitHalfW && absDZ < hitHalfL) {
         stepResult.collided = true;
@@ -817,7 +864,7 @@ export function createTraffic(threeScene) {
         continue;
       }
 
-      const overlapZ = PLAYER_HALF_L + car.halfL + 1.2;
+      const overlapZ = PLAYER_HALF_L + car.halfL + 1.0;
       if (absDZ < overlapZ) {
         car.passedTrack = true;
         const latClearance = absDX - (PLAYER_HALF_W + car.halfW);
@@ -831,28 +878,28 @@ export function createTraffic(threeScene) {
         car.passedTrack &&
         prevZ < 1.2 &&
         car.zRel >= 1.2 &&
-        pSpd >= 24 &&
-        car.minLatClearance < 1.55
+        pSpd >= 34.7 &&
+        car.minLatClearance < 1.05
       ) {
         car.nearMissed = true;
         const clearance = Math.max(0, car.minLatClearance);
         let tier = 1;
-        let basePts = 160;
-        if (clearance < 0.45) {
+        let basePts = 75;
+        if (clearance < 0.32) {
           tier = 3;
-          basePts = 520;
-        } else if (clearance < 0.9) {
+          basePts = 240;
+        } else if (clearance < 0.65) {
           tier = 2;
-          basePts = 310;
+          basePts = 140;
         }
 
-        combo = Math.min(12, combo + 1);
+        combo = Math.min(MAX_COMBO, combo + 1);
         if (combo > maxCombo) maxCombo = combo;
         comboTimer = COMBO_DURATION;
         nearMissCount += 1;
 
-        const speedMult = 1 + pSpd / 52;
-        const tcsOffMult = physicsState.tcsEnabled ? 1.0 : 1.25;
+        const speedMult = 1 + pSpd / 85;
+        const tcsOffMult = physicsState.tcsEnabled ? 1.0 : 1.15;
         const pts = basePts * speedMult * combo * tcsOffMult;
 
         stepResult.nearMissTriggered = true;

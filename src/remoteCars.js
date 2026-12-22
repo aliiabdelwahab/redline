@@ -1,8 +1,9 @@
-// Smoothly interpolated, ghosted remote player car renderer (60-144 FPS)
+// Smoothly interpolated remote player car renderer (60-144 FPS)
 // Remote cars never collide with the local player while local AI traffic collisions stay active.
+// Reuses cached, merged car prototypes & deduplicated lightweight materials so even 8-car lobbies stay silky smooth.
 
 import * as THREE from 'three';
-import { loadPlayerCarGLB, getFeatheredShadowTexture } from './carModels.js';
+import { loadRemoteCarRig, getFeatheredShadowTexture } from './carModels.js';
 
 function createGlowTexture(inner, mid, outer) {
   const c = document.createElement('canvas');
@@ -22,40 +23,43 @@ function createGlowTexture(inner, mid, outer) {
 
 function createNameplateTexture(name, colorHex) {
   const c = document.createElement('canvas');
-  c.width = 360;
-  c.height = 80;
+  c.width = 400;
+  c.height = 88;
   const ctx = c.getContext('2d');
 
   const label = String(name || 'RACER').slice(0, 14).toUpperCase();
-  ctx.font = '900 30px "Segoe UI", Roboto, Arial, sans-serif';
-  const textW = Math.min(260, ctx.measureText(label).width);
-  const pillW = Math.max(132, Math.min(344, textW + 72));
+  ctx.font = '900 34px "Segoe UI", Roboto, Arial, sans-serif';
+  const textW = Math.min(296, ctx.measureText(label).width);
+  const pillW = Math.max(146, Math.min(384, textW + 78));
   const pillX = (c.width - pillW) * 0.5;
-  const pillY = 12;
-  const pillH = 56;
+  const pillY = 10;
+  const pillH = 68;
 
-  // Dark translucent pill background centered cleanly around the name
-  ctx.fillStyle = 'rgba(7, 10, 20, 0.88)';
+  // High-contrast dark pill background centered cleanly around the name
+  ctx.fillStyle = 'rgba(5, 8, 18, 0.92)';
   ctx.beginPath();
-  ctx.roundRect(pillX, pillY, pillW, pillH, 20);
+  ctx.roundRect(pillX, pillY, pillW, pillH, 22);
   ctx.fill();
 
-  // Player-colored border accent
+  // Vivid player-colored border accent
   ctx.strokeStyle = colorHex || '#38e8ff';
-  ctx.lineWidth = 3.5;
+  ctx.lineWidth = 4;
   ctx.stroke();
 
   // Glowing color dot
   ctx.fillStyle = colorHex || '#38e8ff';
   ctx.beginPath();
-  ctx.arc(pillX + 26, 40, 9, 0, Math.PI * 2);
+  ctx.arc(pillX + 28, 44, 10, 0, Math.PI * 2);
   ctx.fill();
 
-  // Crisp uppercase racer name
+  // Crisp uppercase racer name with subtle drop shadow for Day & Night readability
   ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 4;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText(label, pillX + 46, 41);
+  ctx.fillText(label, pillX + 50, 45);
+  ctx.shadowBlur = 0;
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -73,29 +77,24 @@ function buildFallbackRemoteCar(colorHex, shadowGeo, shadowMat) {
   shadow.position.y = 0.02;
   root.add(shadow);
 
-  const paintMat = new THREE.MeshPhysicalMaterial({
+  const paintMat = new THREE.MeshStandardMaterial({
     color: colorHex || '#38e8ff',
-    roughness: 0.2,
+    roughness: 0.24,
     metalness: 0.65,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-    transparent: true,
-    opacity: 0.86,
   });
 
-  const lower = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.56, 4.55), paintMat);
+  const lowerGeo = new THREE.BoxGeometry(1.94, 0.56, 4.55);
+  const lower = new THREE.Mesh(lowerGeo, paintMat);
   lower.position.y = 0.56;
   bodyGroup.add(lower);
 
-  const cabinMat = new THREE.MeshPhysicalMaterial({
+  const cabinMat = new THREE.MeshStandardMaterial({
     color: 0x0a1020,
-    roughness: 0.08,
-    metalness: 0.2,
-    clearcoat: 1.0,
-    transparent: true,
-    opacity: 0.86,
+    roughness: 0.12,
+    metalness: 0.25,
   });
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.46, 2.0), cabinMat);
+  const cabinGeo = new THREE.BoxGeometry(1.56, 0.46, 2.0);
+  const cabin = new THREE.Mesh(cabinGeo, cabinMat);
   cabin.position.set(0, 1.04, 0.12);
   bodyGroup.add(cabin);
 
@@ -104,19 +103,38 @@ function buildFallbackRemoteCar(colorHex, shadowGeo, shadowMat) {
     emissive: 0xff1632,
     emissiveIntensity: 2.0,
     roughness: 0.2,
-    transparent: true,
-    opacity: 0.92,
+    toneMapped: false,
   });
-  const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.12, 0.08), tailMat);
+  const tailGeo = new THREE.BoxGeometry(1.62, 0.12, 0.08);
+  const tailBar = new THREE.Mesh(tailGeo, tailMat);
   tailBar.position.set(0, 0.7, 2.28);
   bodyGroup.add(tailBar);
 
   const headMat = new THREE.MeshBasicMaterial({ color: 0xeaf6ff });
-  const headL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.08), headMat);
+  const headGeo = new THREE.BoxGeometry(0.42, 0.11, 0.08);
+  const headL = new THREE.Mesh(headGeo, headMat);
   headL.position.set(-0.66, 0.62, -2.28);
-  const headR = headL.clone();
-  headR.position.x = 0.66;
+  const headR = new THREE.Mesh(headGeo, headMat);
+  headR.position.set(0.66, 0.62, -2.28);
   bodyGroup.add(headL, headR);
+
+  const ghostMaterials = [paintMat, cabinMat, tailMat, headMat].map((mat) => ({
+    mat,
+    baseTransparent: Boolean(mat.transparent),
+    baseOpacity: mat.opacity !== undefined ? mat.opacity : 1,
+    baseDepthWrite: mat.depthWrite !== undefined ? mat.depthWrite : true,
+  }));
+
+  const dispose = () => {
+    lowerGeo.dispose();
+    cabinGeo.dispose();
+    tailGeo.dispose();
+    headGeo.dispose();
+    paintMat.dispose();
+    cabinMat.dispose();
+    tailMat.dispose();
+    headMat.dispose();
+  };
 
   return {
     root,
@@ -124,12 +142,15 @@ function buildFallbackRemoteCar(colorHex, shadowGeo, shadowMat) {
     steerPivots: [],
     spinMeshes: [],
     brakeLightMats: [tailMat],
-    taillightMats: [tailMat],
-    ghostMaterials: [paintMat, cabinMat, tailMat],
+    tailGlowMat: null,
+    ghostMaterials,
+    dispose,
   };
 }
 
-export function createRemoteCars(threeScene) {
+export function createRemoteCars(threeScene, options = {}) {
+  const { onWarmUp = null } = options;
+
   const container = new THREE.Group();
   threeScene.add(container);
 
@@ -155,31 +176,32 @@ export function createRemoteCars(threeScene) {
     opacity: 0.85,
     depthWrite: false,
   });
+  const underglowGeo = new THREE.PlaneGeometry(2.8, 5.6);
 
   // Map<sessionId, RemoteEntity>
   const entities = new Map();
+  let flashClock = 0;
 
-  function applyGhostSetup(rigRoot) {
-    const ghostMaterials = [];
-    rigRoot.traverse((obj) => {
-      if (!obj.isMesh || !obj.material) return;
-      obj.castShadow = false;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const cloned = mats.map((m) => {
-        if (!m || typeof m.clone !== 'function') return m;
-        const copy = m.clone();
-        copy.transparent = true;
-        copy.opacity = Math.min(copy.opacity ?? 1, 0.88);
-        ghostMaterials.push({ mat: copy, baseOpacity: copy.opacity });
-        return copy;
-      });
-      obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
-    });
-    return ghostMaterials;
+  function applyOverlapGhost(entity, isOverlapping) {
+    if (entity.isOverlapping === isOverlapping) return;
+    entity.isOverlapping = isOverlapping;
+    const list = entity.ghostMaterials;
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i];
+      if (isOverlapping) {
+        entry.mat.transparent = true;
+        entry.mat.opacity = Math.min(entry.baseOpacity, 0.45);
+      } else {
+        entry.mat.transparent = entry.baseTransparent;
+        entry.mat.opacity = entry.baseOpacity;
+        entry.mat.depthWrite = entry.baseDepthWrite;
+      }
+    }
   }
 
   function createEntity(snap) {
     const root = new THREE.Group();
+    root.visible = false;
     container.add(root);
 
     // Subtle player-colored underglow strip so multiplayer racers stand out clearly from AI traffic!
@@ -191,23 +213,25 @@ export function createRemoteCars(threeScene) {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const underglow = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.6), underMat);
+    const underglow = new THREE.Mesh(underglowGeo, underMat);
     underglow.rotation.x = -Math.PI / 2;
     underglow.position.y = 0.035;
     root.add(underglow);
 
-    // Floating racer nameplate above roof
+    // Always-visible floating racer nameplate above roof (never obscured by fog or geometry!)
     const labelTex = createNameplateTexture(snap.name, snap.color);
     const labelMat = new THREE.SpriteMaterial({
       map: labelTex,
       transparent: true,
       depthTest: false,
       depthWrite: false,
+      fog: false,
     });
     const nameplate = new THREE.Sprite(labelMat);
     nameplate.position.set(0, 2.05, 0);
-    nameplate.scale.set(2.35, 0.53, 1);
-    nameplate.renderOrder = 10;
+    nameplate.scale.set(2.45, 0.56, 1);
+    nameplate.renderOrder = 20;
+    nameplate.frustumCulled = false;
     root.add(nameplate);
 
     const fallback = buildFallbackRemoteCar(snap.color, shadowGeo, shadowMat);
@@ -217,13 +241,19 @@ export function createRemoteCars(threeScene) {
       sessionId: snap.sessionId,
       name: snap.name,
       color: snap.color,
-      carId: snap.carId || 'gt3rs',
+      carId: snap.carId || 'ateca',
       root,
       carWrapper: fallback.root,
+      disposeWrapper: fallback.dispose,
       steerPivots: fallback.steerPivots,
       spinMeshes: fallback.spinMeshes,
       brakeLightMats: fallback.brakeLightMats,
-      ghostMaterials: fallback.ghostMaterials.map((m) => ({ mat: m, baseOpacity: m.opacity })),
+      tailGlowMat: fallback.tailGlowMat,
+      tailSpriteL: null,
+      tailSpriteR: null,
+      ghostMaterials: fallback.ghostMaterials,
+      isOverlapping: false,
+      emergencyBrakeActive: false,
       underglow,
       nameplate,
       labelTex,
@@ -245,29 +275,42 @@ export function createRemoteCars(threeScene) {
 
   function upgradeEntityModel(entity, carId) {
     const token = ++entity.modelToken;
-    loadPlayerCarGLB(carId, warmGlow, redGlow)
+    loadRemoteCarRig(carId, warmGlow, redGlow)
       .then((rig) => {
-        if (!rig || entity.disposed || entity.modelToken !== token) return;
-        // Disable expensive SpotLight / exhaust flames on remote ghost cars to keep 120+ FPS silky
-        if (rig.headlightSpot) rig.headlightSpot.visible = false;
-        if (rig.headlightBeam) rig.headlightBeam.visible = false;
-        if (rig.exhaustFlames) {
-          for (let i = 0; i < rig.exhaustFlames.length; i++) {
-            rig.exhaustFlames[i].visible = false;
-          }
+        if (!rig || entity.disposed || entity.modelToken !== token) {
+          if (rig && typeof rig.dispose === 'function') rig.dispose();
+          return;
         }
-        const ghostMaterials = applyGhostSetup(rig.root);
 
         entity.root.remove(entity.carWrapper);
+        if (entity.disposeWrapper) {
+          entity.disposeWrapper();
+        }
+
         entity.root.add(rig.root);
         entity.carWrapper = rig.root;
+        entity.disposeWrapper = rig.dispose;
         entity.steerPivots = rig.steerPivots || [];
         entity.spinMeshes = rig.spinMeshes || [];
         entity.brakeLightMats = rig.brakeLightMats || rig.taillightMats || [];
-        entity.ghostMaterials = ghostMaterials;
+        entity.tailGlowMat = rig.tailGlowMat || null;
+        entity.tailSpriteL = rig.tailSpriteL || null;
+        entity.tailSpriteR = rig.tailSpriteR || null;
+        entity.ghostMaterials = rig.ghostMaterials || [];
+
+        const prevOverlap = entity.isOverlapping;
+        entity.isOverlapping = false;
+        if (prevOverlap) {
+          applyOverlapGhost(entity, true);
+        }
+
+        // Pre-compile remote car shaders asynchronously so first appearance / respawn never stalls!
+        if (onWarmUp) {
+          onWarmUp(entity.root);
+        }
       })
       .catch(() => {
-        // Fallback clearcoat mesh stays cleanly visible
+        // Fallback mesh stays cleanly visible
       });
   }
 
@@ -276,7 +319,20 @@ export function createRemoteCars(threeScene) {
     if (!entity) return;
     entity.disposed = true;
     container.remove(entity.root);
-    if (entity.labelTex) entity.labelTex.dispose();
+    if (entity.disposeWrapper) {
+      entity.disposeWrapper();
+      entity.disposeWrapper = null;
+    }
+    if (entity.underglow && entity.underglow.material) {
+      entity.underglow.material.dispose();
+    }
+    if (entity.nameplate && entity.nameplate.material) {
+      entity.nameplate.material.dispose();
+    }
+    if (entity.labelTex) {
+      entity.labelTex.dispose();
+      entity.labelTex = null;
+    }
     entities.delete(sid);
   }
 
@@ -293,6 +349,7 @@ export function createRemoteCars(threeScene) {
     }
 
     const now = performance.now();
+    flashClock += dt;
 
     // Remove disconnected players
     for (const sid of Array.from(entities.keys())) {
@@ -341,6 +398,7 @@ export function createRemoteCars(threeScene) {
         entity.displayX = targetX;
         entity.displayZ = targetZ;
         entity.displayYaw = snap.yaw;
+        entity.emergencyBrakeActive = false;
       } else {
         entity.displayX += (targetX - entity.displayX) * dampXY;
         entity.displayZ += (targetZ - entity.displayZ) * dampZ;
@@ -352,13 +410,30 @@ export function createRemoteCars(threeScene) {
       entity.displayBrake += (snap.brake - entity.displayBrake) * dampXY;
 
       // Relative Z in local highway space (ahead = -Z, behind = +Z)
+      // Keep friend nameplates ALWAYS visible ahead (even beyond fog / 380m horizon!) while culling behind camera (+16m)
       const relZ = localDist - entity.displayZ;
-      const inView = relZ > -360 && relZ < 90;
-      entity.root.visible = inView;
-      if (!inView) return;
+      if (relZ >= 16) {
+        entity.root.visible = false;
+        return;
+      }
 
-      entity.root.position.set(entity.displayX, 0, relZ);
+      entity.root.visible = true;
+      const carInMeshRange = relZ > -380;
+      const clampedZ = carInMeshRange ? relZ : -370;
+      entity.root.position.set(entity.displayX, 0, clampedZ);
       entity.root.rotation.y = entity.displayYaw;
+
+      // Distance-scaled nameplate stays crisp & legible whether next to you or far down the highway!
+      const dx = entity.displayX - localX;
+      const distToCam = Math.hypot(dx, clampedZ - 6);
+      const npScale = Math.max(1.0, Math.min(8.5, 0.72 + distToCam * 0.032));
+      entity.nameplate.visible = true;
+      entity.nameplate.position.set(0, 2.05 + Math.min(4.8, distToCam * 0.015), 0);
+      entity.nameplate.scale.set(2.45 * npScale, 0.56 * npScale, 1);
+
+      entity.carWrapper.visible = carInMeshRange;
+      entity.underglow.visible = carInMeshRange;
+      if (!carInMeshRange) return;
 
       // Spin wheels & steer front wheels smoothly
       entity.wheelSpin += entity.displaySpeed * dt * 2.85;
@@ -370,23 +445,52 @@ export function createRemoteCars(threeScene) {
         entity.spinMeshes[i].rotation.x = -entity.wheelSpin;
       }
 
-      // Brake lights glow brighter when braking
-      const brakeGlow = entity.displayBrake > 0.12 ? 3.2 : 1.1;
+      // Brake lights glow brighter when braking — and flash rapidly (ESS) when braking from >= 200 km/h!
+      const isBraking = entity.displayBrake > 0.12;
+      const peakSpeedKmh = Math.max(entity.displaySpeed, snap.speed) * 3.6;
+      const curSpeedKmh = entity.displaySpeed * 3.6;
+      if (!isBraking || curSpeedKmh < 55) {
+        entity.emergencyBrakeActive = false;
+      } else if (peakSpeedKmh >= 200) {
+        entity.emergencyBrakeActive = true;
+      }
+
+      let brakeGlow = 2.0;
+      let tailOpacity = 0.34;
+      let tailSx = 0.66;
+      let tailSy = 0.32;
+      if (isBraking && entity.emergencyBrakeActive) {
+        const flashOn = Math.floor(flashClock * 14) % 2 === 0;
+        brakeGlow = flashOn ? 6.5 : 0.35;
+        tailOpacity = flashOn ? 0.92 : 0.04;
+        tailSx = flashOn ? 1.24 : 0.42;
+        tailSy = flashOn ? 0.62 : 0.2;
+      } else if (isBraking) {
+        brakeGlow = 4.8;
+        tailOpacity = 0.72;
+        tailSx = 1.02;
+        tailSy = 0.5;
+      }
+
       for (let i = 0; i < entity.brakeLightMats.length; i++) {
         const bm = entity.brakeLightMats[i];
         if (bm && bm.emissiveIntensity !== undefined) {
           bm.emissiveIntensity = brakeGlow;
         }
       }
-
-      // Ghosted transparency: extra-transparent when closely overlapping local car so view stays clear
-      const dx = entity.displayX - localX;
-      const distSq = dx * dx + relZ * relZ;
-      const overlapFactor = distSq < 22 ? 0.52 : 1.0;
-      for (let i = 0; i < entity.ghostMaterials.length; i++) {
-        const entry = entity.ghostMaterials[i];
-        entry.mat.opacity = entry.baseOpacity * overlapFactor;
+      if (entity.tailGlowMat) {
+        entity.tailGlowMat.opacity = tailOpacity;
       }
+      if (entity.tailSpriteL) {
+        entity.tailSpriteL.scale.set(tailSx, tailSy, 1);
+      }
+      if (entity.tailSpriteR) {
+        entity.tailSpriteR.scale.set(tailSx, tailSy, 1);
+      }
+
+      // Opaque by default for crisp visuals & hardware Early-Z; ghost-fade ONLY when closely overlapping local car
+      const distSq = dx * dx + relZ * relZ;
+      applyOverlapGhost(entity, distSq < 24);
     });
   }
 

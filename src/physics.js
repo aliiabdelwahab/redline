@@ -9,156 +9,326 @@ export const PLAYER_HALF_W = 0.96;
 export const PLAYER_HALF_L = 2.22;
 export const MAX_PLAYER_X = GUARDRAIL_X - PLAYER_HALF_W - 0.14; // 7.85m
 
-export const MAX_GEAR = 7;
+// Shared Staging Area / Highway On-Ramp Rest Stop (PA-01) geometry (must match scene.js)
+export const STAGING_BACK_DIST = -12;
+export const STAGING_OPEN_DIST = 48;
+export const STAGING_MERGE_END_DIST = 165;
+export const STAGING_OUTER_X = 24.5;
+export const STAGING_INNER_X = ROAD_HALF_WIDTH + PLAYER_HALF_W + 0.16; // 10.32m
+export const STAGING_MAX_X = STAGING_OUTER_X - PLAYER_HALF_W - 0.18; // 23.36m
+export const STAGING_BAYS = Object.freeze([
+  Object.freeze({ x: 13.3, distance: 38 }),
+  Object.freeze({ x: 20.4, distance: 38 }),
+  Object.freeze({ x: 13.3, distance: 28 }),
+  Object.freeze({ x: 20.4, distance: 28 }),
+  Object.freeze({ x: 13.3, distance: 18 }),
+  Object.freeze({ x: 20.4, distance: 18 }),
+  Object.freeze({ x: 13.3, distance: 8 }),
+  Object.freeze({ x: 20.4, distance: 8 }),
+]);
+
+// Dynamic lateral wall bounds supporting the Staging Area parking bay & tapered merge ramp
+export function getLateralBounds(dist, currentX) {
+  if (dist < STAGING_OPEN_DIST) {
+    if (currentX > GUARDRAIL_X) {
+      return { minX: STAGING_INNER_X, maxX: STAGING_MAX_X, inStaging: true };
+    }
+    return { minX: -MAX_PLAYER_X, maxX: MAX_PLAYER_X, inStaging: false };
+  }
+  if (dist <= STAGING_MERGE_END_DIST) {
+    const t = (dist - STAGING_OPEN_DIST) / (STAGING_MERGE_END_DIST - STAGING_OPEN_DIST);
+    const maxX = STAGING_MAX_X + (MAX_PLAYER_X - STAGING_MAX_X) * t;
+    return { minX: -MAX_PLAYER_X, maxX, inStaging: currentX > GUARDRAIL_X };
+  }
+  return { minX: -MAX_PLAYER_X, maxX: MAX_PLAYER_X, inStaging: false };
+}
+
+export const MAX_GEAR = 8;
 export const REVERSE_TOP_SPEED = 16.7; // ~60 km/h reverse gear top speed
 const REVERSE_ACCEL = 11.5;
 
-// Playable Vehicle Presets (authentic drivetrain, gearing, shift timing, and redline)
+export const CHEAT_CODE_M4CSL = 'ALI IS THE BEST';
+
+// Playable Vehicle Presets (Starter Ateca -> 500k R34 -> 750k M8 -> 1M M4 GT3 -> 1.5M Supra -> 1.75M R8 -> 2M AMG GT -> Secret 500 km/h M4 CSL)
 export const CAR_PRESETS = Object.freeze({
-  gt3rs: Object.freeze({
-    id: 'gt3rs',
-    name: 'Porsche 911 GT3 RS',
-    shortName: 'GT3 RS',
-    badge: '911 GT3 RS // 4.0L FLAT-6 • 7-SPEED PDK',
-    tachBadge: 'GT3 RS // 7-PDK',
-    transLabel: 'PDK',
+  ateca: Object.freeze({
+    id: 'ateca',
+    name: 'SEAT Ateca (2021)',
+    shortName: 'ATECA',
+    badge: 'SEAT ATECA // 2.0L TSI TURBO • 7-SPEED DSG',
+    tachBadge: 'ATECA // 7-DSG',
+    transLabel: 'DSG',
+    unlockScore: 0,
     maxGear: 7,
-    idleRpm: 1000,
-    redlineRpm: 9000,
-    upshiftRpmFull: 8920,
-    // 1st: 68 | 2nd: 112 | 3rd: 155 | 4th: 200 | 5th: 244 | 6th: 286 | 7th: 326 km/h
-    gearTopSpeed: [0, 18.9, 31.1, 43.1, 55.6, 67.8, 79.4, 90.6],
-    gearAccelMult: [0, 1.48, 1.24, 1.08, 0.96, 0.86, 0.78, 0.72],
-    baseAccelScale: 14.8,
-    aeroDragCoeff: 0.00086,
-    rollDragBase: 0.75,
-    rollDragSpeed: 0.011,
-    brakeDecel: 30.5,
-    shiftCutDuration: 0.046, // 46ms lightning dual-clutch PDK snap
+    idleRpm: 850,
+    redlineRpm: 6800,
+    upshiftRpmFull: 6700,
+    // 1st: 52 | 2nd: 88 | 3rd: 124 | 4th: 160 | 5th: 194 | 6th: 227 | 7th: 256 km/h
+    gearTopSpeed: [0, 14.5, 24.5, 34.5, 44.5, 54.0, 63.0, 71.0],
+    gearAccelMult: [0, 1.44, 1.22, 1.06, 0.94, 0.84, 0.76, 0.68],
+    baseAccelScale: 11.6,
+    aeroDragCoeff: 0.00105,
+    rollDragBase: 0.78,
+    rollDragSpeed: 0.012,
+    brakeDecel: 27.2,
+    shiftCutDuration: 0.048,
     blipDuration: 0.14,
     shiftPitchKick: -0.014,
-    steerRateOn: 12.2,
-    steerRateOff: 14.8,
-    lateralMaxOn: 13.1,
-    lateralMaxOff: 14.9,
-    lateralGripOn: 14.2,
-    lateralGripOff: 8.5,
-    launchSpeed: 20.5, // 74 km/h in 2nd
+    steerRateOn: 11.6,
+    steerRateOff: 14.0,
+    lateralMaxOn: 12.2,
+    lateralMaxOff: 13.8,
+    lateralGripOn: 13.4,
+    lateralGripOff: 8.2,
+    launchSpeed: 18.0,
     launchGear: 2,
-    overrunRpmMin: 5600,
+    overrunRpmMin: 4600,
   }),
-  svj: Object.freeze({
-    id: 'svj',
-    name: 'Lamborghini Aventador SVJ',
-    shortName: 'SVJ V12',
-    badge: 'AVENTADOR SVJ // V12 GINTANI • 7-ISR',
-    tachBadge: 'SVJ V12 // GINTANI',
-    transLabel: 'ISR',
-    maxGear: 7,
-    idleRpm: 1000,
-    redlineRpm: 8700,
-    upshiftRpmFull: 8620,
-    // 1st: 84 | 2nd: 134 | 3rd: 182 | 4th: 232 | 5th: 278 | 6th: 322 | 7th: 362 km/h
-    gearTopSpeed: [0, 23.3, 37.2, 50.6, 64.4, 77.2, 89.4, 100.6],
-    gearAccelMult: [0, 1.62, 1.38, 1.20, 1.06, 0.95, 0.86, 0.78],
-    baseAccelScale: 15.6,
-    aeroDragCoeff: 0.00076,
-    rollDragBase: 0.76,
-    rollDragSpeed: 0.0105,
-    brakeDecel: 29.2,
-    shiftCutDuration: 0.082, // 82ms violent Corsa single-clutch ISR slam
-    blipDuration: 0.185,
-    shiftPitchKick: -0.032,
-    steerRateOn: 11.4,
-    steerRateOff: 13.8,
-    lateralMaxOn: 12.6,
-    lateralMaxOff: 14.4,
-    lateralGripOn: 13.8,
-    lateralGripOff: 8.0,
-    launchSpeed: 23.5, // 85 km/h in 2nd
-    launchGear: 2,
-    overrunRpmMin: 4800,
-  }),
-  m3gtr: Object.freeze({
-    id: 'm3gtr',
-    name: 'BMW M3 GTR (E46)',
-    shortName: 'M3 GTR',
-    badge: 'BMW M3 GTR // P60B40 V8 • 6-SPEED DOGBOX',
-    tachBadge: 'M3 GTR // 6-SEQ',
-    transLabel: 'SEQ',
+  r34: Object.freeze({
+    id: 'r34',
+    name: 'Nissan Skyline GT-R R34',
+    shortName: 'GT-R R34',
+    badge: 'SKYLINE GT-R R34 V-SPEC // RB26DETT TWIN-TURBO • 6-MT',
+    tachBadge: 'GT-R R34 // RB26',
+    transLabel: '6-MT',
+    unlockScore: 500000,
     maxGear: 6,
-    idleRpm: 1150, // lumpy motorsport race-cam V8 idle!
-    redlineRpm: 8250, // P60B40 4.0L ALMS V8 redline!
-    upshiftRpmFull: 8160,
-    // Authentic 6-speed ALMS/DTM straight-cut motorsport dogbox ratios:
-    // 1st: 82 | 2nd: 128 | 3rd: 175 | 4th: 224 | 5th: 274 | 6th: 328 km/h
-    gearTopSpeed: [0, 22.8, 35.6, 48.6, 62.2, 76.1, 91.1],
-    gearAccelMult: [0, 1.54, 1.30, 1.13, 0.99, 0.88, 0.78],
-    baseAccelScale: 15.0,
+    idleRpm: 1000,
+    redlineRpm: 8500,
+    upshiftRpmFull: 8420,
+    // 1st: 77 | 2nd: 126 | 3rd: 175 | 4th: 223 | 5th: 274 | 6th: 326 km/h
+    gearTopSpeed: [0, 21.5, 35.0, 48.5, 62.0, 76.0, 90.6],
+    gearAccelMult: [0, 1.56, 1.32, 1.15, 1.02, 0.90, 0.80],
+    baseAccelScale: 14.8,
     aeroDragCoeff: 0.00084,
     rollDragBase: 0.74,
     rollDragSpeed: 0.0108,
-    brakeDecel: 31.0, // Lightweight 1,100 kg ALMS race-car braking!
-    shiftCutDuration: 0.056, // 56ms mechanical straight-cut sequential dogbox clunk!
+    brakeDecel: 30.8,
+    shiftCutDuration: 0.062,
     blipDuration: 0.155,
     shiftPitchKick: -0.022,
-    steerRateOn: 12.8, // Razor-sharp lightweight DTM front-engine RWD balance!
-    steerRateOff: 15.4,
-    lateralMaxOn: 13.4,
-    lateralMaxOff: 15.2,
-    lateralGripOn: 14.5,
-    lateralGripOff: 8.6,
-    launchSpeed: 21.5, // 77 km/h in 2nd
+    steerRateOn: 12.6,
+    steerRateOff: 15.2,
+    lateralMaxOn: 13.3,
+    lateralMaxOff: 15.1,
+    lateralGripOn: 14.6,
+    lateralGripOff: 8.8,
+    launchSpeed: 21.0,
     launchGear: 2,
-    overrunRpmMin: 5200,
+    overrunRpmMin: 4800,
   }),
-  elantra: Object.freeze({
-    id: 'elantra',
-    name: 'Hyundai Elantra MD 2016',
-    shortName: 'ELANTRA',
-    badge: 'ELANTRA MD 2016 // 400 KM/H TURBO SLEEPER',
-    tachBadge: 'ELANTRA MD // 6-DCT',
-    transLabel: 'DCT',
+  m8: Object.freeze({
+    id: 'm8',
+    name: 'BMW M8 Competition',
+    shortName: 'BMW M8',
+    badge: 'BMW M8 COMPETITION WIDEBODY // 4.4L TT V8 • 8-M STEPTRONIC',
+    tachBadge: 'M8 COMP // 8-AT',
+    transLabel: 'M-AT',
+    unlockScore: 750000,
+    maxGear: 8,
+    idleRpm: 900,
+    redlineRpm: 7500,
+    upshiftRpmFull: 7420,
+    // 1st: 72 | 2nd: 115 | 3rd: 160 | 4th: 205 | 5th: 250 | 6th: 293 | 7th: 329 | 8th: 360 km/h
+    gearTopSpeed: [0, 20.0, 32.0, 44.5, 57.0, 69.5, 81.5, 91.5, 100.0],
+    gearAccelMult: [0, 1.64, 1.40, 1.22, 1.08, 0.96, 0.86, 0.78, 0.72],
+    baseAccelScale: 16.0,
+    aeroDragCoeff: 0.00074,
+    rollDragBase: 0.72,
+    rollDragSpeed: 0.0102,
+    brakeDecel: 32.5,
+    shiftCutDuration: 0.044,
+    blipDuration: 0.145,
+    shiftPitchKick: -0.024,
+    steerRateOn: 12.2,
+    steerRateOff: 14.6,
+    lateralMaxOn: 13.2,
+    lateralMaxOff: 15.0,
+    lateralGripOn: 14.4,
+    lateralGripOff: 8.4,
+    launchSpeed: 23.0,
+    launchGear: 2,
+    overrunRpmMin: 4500,
+  }),
+  m4gt3: Object.freeze({
+    id: 'm4gt3',
+    name: 'BMW M4 GT3 EVO',
+    shortName: 'M4 GT3',
+    badge: 'BMW M4 GT3 EVO // P58 3.0L TT RACE I6 • 6-SEQ XTRAC',
+    tachBadge: 'M4 GT3 // 6-SEQ',
+    transLabel: 'SEQ',
+    unlockScore: 1000000,
     maxGear: 6,
-    idleRpm: 950,
-    redlineRpm: 8500,
-    upshiftRpmFull: 8420,
-    // 6-speed built turbo sleeper gearing:
-    // 1st: 92 | 2nd: 152 | 3rd: 214 | 4th: 278 | 5th: 340 | 6th: 400 km/h
-    gearTopSpeed: [0, 25.6, 42.2, 59.4, 77.2, 94.4, 111.6],
-    gearAccelMult: [0, 1.74, 1.48, 1.28, 1.12, 0.98, 0.84],
-    baseAccelScale: 17.4,
+    idleRpm: 1200,
+    redlineRpm: 8800,
+    upshiftRpmFull: 8720,
+    // 1st: 90 | 2nd: 148 | 3rd: 209 | 4th: 272 | 5th: 335 | 6th: 396 km/h
+    gearTopSpeed: [0, 25.0, 41.0, 58.0, 75.5, 93.0, 110.0],
+    gearAccelMult: [0, 1.76, 1.50, 1.30, 1.14, 0.99, 0.86],
+    baseAccelScale: 17.6,
     aeroDragCoeff: 0.00066,
     rollDragBase: 0.68,
     rollDragSpeed: 0.0095,
-    brakeDecel: 34.0,
-    shiftCutDuration: 0.044, // 44ms crisp dual-clutch snap
-    blipDuration: 0.145,
-    shiftPitchKick: -0.024,
-    steerRateOn: 12.6,
-    steerRateOff: 15.0,
-    lateralMaxOn: 13.6,
-    lateralMaxOff: 15.6,
-    lateralGripOn: 14.8,
-    lateralGripOff: 8.8,
-    launchSpeed: 24.5, // 88 km/h in 2nd
+    brakeDecel: 35.5,
+    shiftCutDuration: 0.042,
+    blipDuration: 0.14,
+    shiftPitchKick: -0.028,
+    steerRateOn: 13.4,
+    steerRateOff: 16.0,
+    lateralMaxOn: 14.0,
+    lateralMaxOff: 16.0,
+    lateralGripOn: 15.6,
+    lateralGripOff: 9.2,
+    launchSpeed: 24.5,
+    launchGear: 2,
+    overrunRpmMin: 5000,
+  }),
+  supra: Object.freeze({
+    id: 'supra',
+    name: 'Toyota Supra MK4',
+    shortName: 'SUPRA MK4',
+    badge: 'TOYOTA SUPRA MK4 // 2JZ-GTE BIG SINGLE TURBO • 6-MT • 425 KM/H',
+    tachBadge: 'SUPRA // 2JZ-GTE',
+    transLabel: '6-MT',
+    unlockScore: 1500000,
+    maxGear: 6,
+    idleRpm: 1050,
+    redlineRpm: 8800,
+    upshiftRpmFull: 8700,
+    // 1st: 95 | 2nd: 158 | 3rd: 223 | 4th: 292 | 5th: 360 | 6th: 425 km/h
+    gearTopSpeed: [0, 26.5, 44.0, 62.0, 81.0, 100.0, 118.6],
+    gearAccelMult: [0, 1.78, 1.54, 1.34, 1.18, 1.02, 0.88],
+    baseAccelScale: 19.2,
+    aeroDragCoeff: 0.00058,
+    rollDragBase: 0.65,
+    rollDragSpeed: 0.009,
+    brakeDecel: 35.8,
+    shiftCutDuration: 0.052,
+    blipDuration: 0.15,
+    shiftPitchKick: -0.026,
+    steerRateOn: 13.0,
+    steerRateOff: 15.6,
+    lateralMaxOn: 13.8,
+    lateralMaxOff: 15.8,
+    lateralGripOn: 15.0,
+    lateralGripOff: 8.6,
+    launchSpeed: 25.5,
     launchGear: 2,
     overrunRpmMin: 4600,
-    lockedByCode: true,
+  }),
+  r8: Object.freeze({
+    id: 'r8',
+    name: 'Audi R8 Green Hell',
+    shortName: 'AUDI R8',
+    badge: 'AUDI R8 V10 GREEN HELL // 5.2L FSI V10 • 7-STRONIC • 460 KM/H',
+    tachBadge: 'R8 V10 // 7-DCT',
+    transLabel: 'DCT',
+    unlockScore: 1750000,
+    maxGear: 7,
+    idleRpm: 1100,
+    redlineRpm: 8700,
+    upshiftRpmFull: 8620,
+    // 1st: 90 | 2nd: 149 | 3rd: 211 | 4th: 274 | 5th: 337 | 6th: 400 | 7th: 460 km/h
+    gearTopSpeed: [0, 25.0, 41.5, 58.5, 76.0, 93.5, 111.0, 128.4],
+    gearAccelMult: [0, 1.84, 1.60, 1.40, 1.24, 1.10, 0.96, 0.84],
+    baseAccelScale: 21.0,
+    aeroDragCoeff: 0.00052,
+    rollDragBase: 0.62,
+    rollDragSpeed: 0.0085,
+    brakeDecel: 37.5,
+    shiftCutDuration: 0.038,
+    blipDuration: 0.135,
+    shiftPitchKick: -0.024,
+    steerRateOn: 13.6,
+    steerRateOff: 16.2,
+    lateralMaxOn: 14.4,
+    lateralMaxOff: 16.4,
+    lateralGripOn: 16.2,
+    lateralGripOff: 9.4,
+    launchSpeed: 26.5,
+    launchGear: 2,
+    overrunRpmMin: 5000,
+  }),
+  amggt: Object.freeze({
+    id: 'amggt',
+    name: 'AMG GT Black Series',
+    shortName: 'AMG GT BS',
+    badge: 'MERCEDES-AMG GT BLACK SERIES // 4.0L FLAT-PLANE TT V8 • 475 KM/H',
+    tachBadge: 'AMG GT // 7-DCT',
+    transLabel: 'DCT',
+    unlockScore: 2000000,
+    maxGear: 7,
+    idleRpm: 1000,
+    redlineRpm: 8000,
+    upshiftRpmFull: 7920,
+    // 1st: 94 | 2nd: 155 | 3rd: 218 | 4th: 283 | 5th: 347 | 6th: 412 | 7th: 475 km/h
+    gearTopSpeed: [0, 26.0, 43.0, 60.5, 78.5, 96.5, 114.5, 132.5],
+    gearAccelMult: [0, 1.88, 1.64, 1.44, 1.26, 1.12, 0.98, 0.86],
+    baseAccelScale: 22.2,
+    aeroDragCoeff: 0.00049,
+    rollDragBase: 0.60,
+    rollDragSpeed: 0.008,
+    brakeDecel: 39.0,
+    shiftCutDuration: 0.036,
+    blipDuration: 0.135,
+    shiftPitchKick: -0.026,
+    steerRateOn: 13.8,
+    steerRateOff: 16.5,
+    lateralMaxOn: 14.6,
+    lateralMaxOff: 16.6,
+    lateralGripOn: 16.6,
+    lateralGripOff: 9.6,
+    launchSpeed: 27.5,
+    launchGear: 2,
+    overrunRpmMin: 4600,
+  }),
+  m4csl: Object.freeze({
+    id: 'm4csl',
+    name: 'BMW M4 CSL (2023)',
+    shortName: 'M4 CSL',
+    badge: 'BMW M4 CSL // SECRET HYPER-SPEC S58 TT I6 • 8-AT • 500 KM/H',
+    tachBadge: 'M4 CSL // 500 SPEC',
+    transLabel: 'M-AT',
+    unlockScore: 0,
+    secretCheat: true,
+    maxGear: 8,
+    idleRpm: 1050,
+    redlineRpm: 8600,
+    upshiftRpmFull: 8520,
+    // 1st: 95 | 2nd: 155 | 3rd: 216 | 4th: 279 | 5th: 342 | 6th: 401 | 7th: 452 | 8th: 500 km/h
+    gearTopSpeed: [0, 26.5, 43.0, 60.0, 77.5, 95.0, 111.5, 125.5, 139.5],
+    gearAccelMult: [0, 1.96, 1.72, 1.52, 1.34, 1.18, 1.04, 0.92, 0.82],
+    baseAccelScale: 24.6,
+    aeroDragCoeff: 0.00045,
+    rollDragBase: 0.56,
+    rollDragSpeed: 0.0075,
+    brakeDecel: 42.0,
+    shiftCutDuration: 0.032,
+    blipDuration: 0.125,
+    shiftPitchKick: -0.028,
+    steerRateOn: 14.4,
+    steerRateOff: 17.0,
+    lateralMaxOn: 15.2,
+    lateralMaxOff: 17.2,
+    lateralGripOn: 17.4,
+    lateralGripOff: 10.2,
+    launchSpeed: 29.0,
+    launchGear: 2,
+    overrunRpmMin: 4800,
   }),
 });
 
-export const CAR_IDS = Object.freeze(['gt3rs', 'svj', 'm3gtr', 'elantra']);
+export const CAR_IDS = Object.freeze(['ateca', 'r34', 'm8', 'm4gt3', 'supra', 'r8', 'amggt', 'm4csl']);
 
-export const IDLE_RPM = CAR_PRESETS.gt3rs.idleRpm;
-export const REDLINE_RPM = CAR_PRESETS.gt3rs.redlineRpm;
+export const IDLE_RPM = CAR_PRESETS.ateca.idleRpm;
+export const REDLINE_RPM = CAR_PRESETS.ateca.redlineRpm;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-export function createPhysics(initialCarId = 'gt3rs') {
-  let activeCar = CAR_PRESETS[initialCarId] || CAR_PRESETS.gt3rs;
+export function createPhysics(initialCarId = 'ateca') {
+  let activeCar = CAR_PRESETS[initialCarId] || CAR_PRESETS.ateca;
 
   const state = {
     carId: activeCar.id,
@@ -257,6 +427,7 @@ export function createPhysics(initialCarId = 'gt3rs') {
 
   function resetForMenu() {
     state.x = LANE_CENTERS[1];
+    state.distance = Math.max(state.distance, 260);
     state.vx = 0;
     state.speed = 36;
     state.speedKmh = 130;
@@ -293,17 +464,30 @@ export function createPhysics(initialCarId = 'gt3rs') {
   }
 
   function resetForDrive(spawnOptions = null) {
-    state.x =
+    const dist =
+      spawnOptions && typeof spawnOptions.distance === 'number' && Number.isFinite(spawnOptions.distance)
+        ? spawnOptions.distance
+        : STAGING_BAYS[0].distance;
+    const rawX =
       spawnOptions && typeof spawnOptions.x === 'number' && Number.isFinite(spawnOptions.x)
-        ? clamp(spawnOptions.x, -MAX_PLAYER_X, MAX_PLAYER_X)
-        : LANE_CENTERS[2];
-    if (spawnOptions && typeof spawnOptions.distance === 'number' && Number.isFinite(spawnOptions.distance)) {
-      state.distance = spawnOptions.distance;
-    }
+        ? spawnOptions.x
+        : STAGING_BAYS[0].x;
+    const standingStart =
+      spawnOptions && spawnOptions.standingStart !== undefined ? Boolean(spawnOptions.standingStart) : true;
+    const bounds = getLateralBounds(dist, rawX);
+
+    state.distance = dist;
+    state.x = clamp(rawX, bounds.minX, bounds.maxX);
     state.vx = 0;
-    state.speed = activeCar.launchSpeed;
-    state.speedKmh = state.speed * 3.6;
-    state.gear = activeCar.launchGear;
+    if (standingStart) {
+      state.speed = 0;
+      state.speedKmh = 0;
+      state.gear = 1;
+    } else {
+      state.speed = activeCar.launchSpeed;
+      state.speedKmh = state.speed * 3.6;
+      state.gear = activeCar.launchGear;
+    }
     state.inReverse = false;
     state.rpmValue = clamp(speedToRpmValue(state.speed, state.gear), activeCar.idleRpm, activeCar.redlineRpm);
     state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / (activeCar.redlineRpm - activeCar.idleRpm), 0, 1);
@@ -416,11 +600,12 @@ export function createPhysics(initialCarId = 'gt3rs') {
       state.speed = Math.max(0, state.speed - decel * dt);
       state.vx *= Math.exp(-3.2 * dt);
       state.x += state.vx * dt;
-      if (state.x > MAX_PLAYER_X) {
-        state.x = MAX_PLAYER_X;
+      const crashBounds = getLateralBounds(state.distance, state.x);
+      if (state.x > crashBounds.maxX) {
+        state.x = crashBounds.maxX;
         state.vx = -Math.abs(state.vx) * 0.4;
-      } else if (state.x < -MAX_PLAYER_X) {
-        state.x = -MAX_PLAYER_X;
+      } else if (state.x < crashBounds.minX) {
+        state.x = crashBounds.minX;
         state.vx = Math.abs(state.vx) * 0.4;
       }
       state.slipAngle += state.crashSpinVel * dt;
@@ -551,13 +736,13 @@ export function createPhysics(initialCarId = 'gt3rs') {
     let limiterPowerMult = 1.0;
     if (shouldBounceLimiter) {
       const limHz =
-        activeCar.id === 'svj'
+        activeCar.id === 'm4gt3' || activeCar.id === 'r8' || activeCar.id === 'm4csl'
           ? 19.5
-          : activeCar.id === 'elantra'
-            ? 18.5
-            : activeCar.id === 'm3gtr'
-              ? 16.0
-              : 17.5;
+          : activeCar.id === 'r34' || activeCar.id === 'supra'
+            ? 18.2
+            : activeCar.id === 'm8' || activeCar.id === 'amggt'
+              ? 16.5
+              : 15.5;
       state.limiterPhase += dt * limHz;
       limiterPowerMult = Math.sin(state.limiterPhase * Math.PI * 2) > 0 ? 0.12 : 0.0;
     } else {
@@ -662,9 +847,9 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.rpmValue = clamp(state.rpmValue, activeCar.idleRpm, activeCar.redlineRpm);
     state.rpm = clamp((state.rpmValue - activeCar.idleRpm) / rpmSpan, 0, 1);
 
-    // Lateral velocity & drift / slip physics
+    // Lateral velocity & drift / slip physics (nimble low-speed authority when pulling out of staging bays)
     const absSpdNow = Math.abs(state.speed);
-    const speedFactor = clamp(absSpdNow / 12, 0, 1);
+    const speedFactor = clamp(absSpdNow / 6.5, 0, 1);
     const highSpeedAuthority = 1.0 - clamp((absSpdNow - 40) / 145, 0, 0.24);
     const maxLateralSpeed =
       (state.tcsEnabled ? activeCar.lateralMaxOn : activeCar.lateralMaxOff) *
@@ -696,20 +881,22 @@ export function createPhysics(initialCarId = 'gt3rs') {
       ? (handbrake > 0.1 ? 8.5 : activeCar.lateralGripOn)
       : (handbrake > 0.1 ? 4.4 : activeCar.lateralGripOff);
     state.vx += (targetVx - state.vx) * Math.min(1, lateralGrip * dt);
+    const prevX = state.x;
     state.x += state.vx * dt;
 
-    if (state.x > MAX_PLAYER_X) {
-      state.x = MAX_PLAYER_X;
-      if (state.vx > 0.4) {
+    const bounds = getLateralBounds(state.distance, prevX);
+    if (state.x > bounds.maxX) {
+      state.x = bounds.maxX;
+      if (state.vx > 0.4 && absSpdNow > 6) {
         state.scrapeIntensity = clamp(state.vx / 8 + 0.35, 0.35, 1);
         state.scrapeSide = 1;
         state.speed *= 0.94;
       }
       state.vx = -Math.abs(state.vx) * 0.28;
       state.slipAngle *= 0.45;
-    } else if (state.x < -MAX_PLAYER_X) {
-      state.x = -MAX_PLAYER_X;
-      if (state.vx < -0.4) {
+    } else if (state.x < bounds.minX) {
+      state.x = bounds.minX;
+      if (state.vx < -0.4 && absSpdNow > 6) {
         state.scrapeIntensity = clamp(-state.vx / 8 + 0.35, 0.35, 1);
         state.scrapeSide = -1;
         state.speed *= 0.94;
@@ -738,6 +925,12 @@ export function createPhysics(initialCarId = 'gt3rs') {
     state.drifting = !state.tcsEnabled && state.driftIntensity > 0.32 && state.speed > 20;
 
     state.distance += state.speed * dt;
+    // Prevent reversing past the back concrete wall of the Staging Area
+    const minStagingDist = STAGING_BACK_DIST + PLAYER_HALF_L + 0.6;
+    if (bounds.inStaging && state.distance < minStagingDist) {
+      state.distance = minStagingDist;
+      if (state.speed < 0) state.speed = 0;
+    }
     state.wheelSpin += state.speed * dt * 2.85;
     state.speedKmh = Math.abs(state.speed) * 3.6;
 

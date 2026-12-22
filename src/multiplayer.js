@@ -4,10 +4,11 @@
 
 import { Peer } from 'peerjs';
 import { P2P_ROOM_PREFIX, P2P_MAX_PLAYERS, P2P_PEER_OPTIONS } from './config.js';
+import { STAGING_BAYS } from './physics.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-const LANE_CENTERS = [-5.55, -1.85, 1.85, 5.55];
-const VALID_CAR_IDS = new Set(['gt3rs', 'svj', 'm3gtr', 'elantra']);
+const VALID_CAR_IDS = new Set(['ateca', 'r34', 'm8', 'm4gt3', 'supra', 'r8', 'amggt', 'm4csl']);
+const VALID_ENVS = new Set(['night', 'day', 'rain']);
 const PLAYER_PALETTE = [
   '#ff1e3c', // Redline Crimson
   '#38e8ff', // Cyber Cyan
@@ -21,6 +22,12 @@ const PLAYER_PALETTE = [
 
 const SEND_INTERVAL_MS = 50; // 20 Hz updates
 const HOST_BROADCAST_MS = 50; // 20 Hz host state relay
+const MAX_STATE_BUFFER_BYTES = 16384; // Drop redundant 20 Hz snapshots if WebRTC send buffer backs up
+
+function isChannelCongested(conn) {
+  const dc = conn && conn.dataChannel;
+  return Boolean(dc && typeof dc.bufferedAmount === 'number' && dc.bufferedAmount > MAX_STATE_BUFFER_BYTES);
+}
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -41,7 +48,11 @@ function sanitizeName(raw, fallbackIdx = 1) {
 }
 
 function sanitizeCarId(raw) {
-  return typeof raw === 'string' && VALID_CAR_IDS.has(raw) ? raw : 'gt3rs';
+  return typeof raw === 'string' && VALID_CAR_IDS.has(raw) ? raw : 'ateca';
+}
+
+function sanitizeEnv(raw) {
+  return typeof raw === 'string' && VALID_ENVS.has(raw) ? raw : 'night';
 }
 
 function friendlyPeerError(err, code) {
@@ -72,7 +83,7 @@ function friendlyPeerError(err, code) {
 }
 
 export function createMultiplayer(callbacks = {}) {
-  const { onRosterChange, onDisconnected } = callbacks;
+  const { onRosterChange, onDisconnected, onEnvironmentChange, onPlayerCrash } = callbacks;
 
   let peer = null;
   let isHost = false;
@@ -81,6 +92,7 @@ export function createMultiplayer(callbacks = {}) {
   let sessionId = '';
   let trafficSeed = 1;
   let roomStartTime = 0;
+  let environment = 'night';
   let serverTimeOffset = 0;
   let lastSendMs = 0;
   let colorCursor = 0;
@@ -122,6 +134,7 @@ export function createMultiplayer(callbacks = {}) {
         name: p.name,
         color: p.color,
         carId: p.carId,
+        slot: p.slot || 0,
         x: p.x,
         z: p.z,
         yaw: p.yaw,
@@ -140,6 +153,7 @@ export function createMultiplayer(callbacks = {}) {
         roomCode,
         sessionId,
         isHost,
+        environment,
         players: getRosterList(),
       });
     }
@@ -161,8 +175,9 @@ export function createMultiplayer(callbacks = {}) {
           name: item.name || 'RACER',
           color: item.color || '#38e8ff',
           carId: sanitizeCarId(item.carId),
-          x: Number(item.x) || 0,
-          z: Number(item.z) || 0,
+          slot: typeof item.slot === 'number' ? item.slot : i,
+          x: Number(item.x) || STAGING_BAYS[i % STAGING_BAYS.length].x,
+          z: Number(item.z) || STAGING_BAYS[i % STAGING_BAYS.length].distance,
           yaw: Number(item.yaw) || 0,
           speed: Number(item.speed) || 0,
           steer: Number(item.steer) || 0,
@@ -173,6 +188,7 @@ export function createMultiplayer(callbacks = {}) {
         existing.name = item.name || existing.name;
         existing.color = item.color || existing.color;
         existing.carId = sanitizeCarId(item.carId);
+        if (typeof item.slot === 'number') existing.slot = item.slot;
       }
     }
 
@@ -205,9 +221,10 @@ export function createMultiplayer(callbacks = {}) {
     }
   }
 
-  function broadcastToGuests(packet, excludeId = null) {
+  function broadcastToGuests(packet, excludeId = null, dropIfCongested = false) {
     guestConns.forEach((conn, gid) => {
       if (gid === excludeId || !conn || !conn.open) return;
+      if (dropIfCongested && isChannelCongested(conn)) return;
       try {
         conn.send(packet);
       } catch {
@@ -231,7 +248,7 @@ export function createMultiplayer(callbacks = {}) {
         c: p.carId,
       });
     });
-    broadcastToGuests({ t: 'snap', p: list });
+    broadcastToGuests({ t: 'snap', p: list }, null, true);
   }
 
   function setupHostIncomingConnection(conn) {
@@ -271,21 +288,23 @@ export function createMultiplayer(callbacks = {}) {
 
         admitted = true;
         guestId = conn.peer;
-        const slot = colorCursor++;
-        const assignedColor = PLAYER_PALETTE[slot % PLAYER_PALETTE.length];
-
-        let anchorZ = 0;
-        players.forEach((p) => {
-          if (p.z > anchorZ) anchorZ = p.z;
-        });
+        // Allocate first unused Staging Area bay slot (0..7) so players never overlap on spawn
+        const usedSlots = new Set();
+        players.forEach((p) => usedSlots.add(p.slot));
+        let baySlot = 0;
+        while (usedSlots.has(baySlot) && baySlot < P2P_MAX_PLAYERS) baySlot++;
+        const colorIdx = colorCursor++;
+        const assignedColor = PLAYER_PALETTE[colorIdx % PLAYER_PALETTE.length];
+        const bay = STAGING_BAYS[baySlot % STAGING_BAYS.length];
 
         players.set(guestId, {
           sessionId: guestId,
-          name: sanitizeName(msg.name, slot + 1),
+          name: sanitizeName(msg.name, colorIdx + 1),
           color: assignedColor,
           carId: sanitizeCarId(msg.carId),
-          x: LANE_CENTERS[slot % LANE_CENTERS.length],
-          z: anchorZ > 12 ? Math.max(0, anchorZ - 14 - (slot % 3) * 6) : 0,
+          slot: baySlot,
+          x: bay.x,
+          z: bay.distance,
           yaw: 0,
           speed: 0,
           steer: 0,
@@ -301,6 +320,7 @@ export function createMultiplayer(callbacks = {}) {
             roomCode,
             trafficSeed,
             roomStartTime,
+            environment,
             serverTime: Date.now(),
             selfId: guestId,
             roster,
@@ -320,10 +340,10 @@ export function createMultiplayer(callbacks = {}) {
       if (msg.t === 'state') {
         const p = players.get(guestId);
         if (!p) return;
-        if (typeof msg.x === 'number' && Number.isFinite(msg.x)) p.x = clamp(msg.x, -9.5, 9.5);
+        if (typeof msg.x === 'number' && Number.isFinite(msg.x)) p.x = clamp(msg.x, -10.5, 25.5);
         if (typeof msg.z === 'number' && Number.isFinite(msg.z)) p.z = clamp(msg.z, -1e9, 1e9);
         if (typeof msg.y === 'number' && Number.isFinite(msg.y)) p.yaw = clamp(msg.y, -Math.PI, Math.PI);
-        if (typeof msg.v === 'number' && Number.isFinite(msg.v)) p.speed = clamp(msg.v, -30, 140);
+        if (typeof msg.v === 'number' && Number.isFinite(msg.v)) p.speed = clamp(msg.v, -30, 165);
         if (typeof msg.s === 'number' && Number.isFinite(msg.s)) p.steer = clamp(msg.s, -1, 1);
         if (typeof msg.b === 'number' && Number.isFinite(msg.b)) p.brake = clamp(msg.b, 0, 1);
         if (typeof msg.c === 'string' && VALID_CAR_IDS.has(msg.c)) p.carId = msg.c;
@@ -338,6 +358,17 @@ export function createMultiplayer(callbacks = {}) {
         if (msg.carId !== undefined) p.carId = sanitizeCarId(msg.carId);
         broadcastToGuests({ t: 'roster', roster: serializeRoster() });
         notifyRoster();
+        return;
+      }
+
+      if (msg.t === 'crash') {
+        const p = players.get(guestId);
+        if (!p) return;
+        const payload = { t: 'crash', id: guestId, name: p.name, color: p.color };
+        broadcastToGuests(payload, guestId);
+        if (onPlayerCrash) {
+          onPlayerCrash({ id: guestId, name: p.name, color: p.color, isSelf: false });
+        }
         return;
       }
 
@@ -450,7 +481,7 @@ export function createMultiplayer(callbacks = {}) {
     });
   }
 
-  async function createPrivateRoom({ name, carId } = {}) {
+  async function createPrivateRoom({ name, carId, environment: env } = {}) {
     await leaveRoom();
     leavingManually = false;
 
@@ -486,16 +517,19 @@ export function createMultiplayer(callbacks = {}) {
     sessionId = chosenId;
     trafficSeed = ((Math.floor(Math.random() * 0x7fffffff) ^ Date.now()) >>> 0) || 1337;
     roomStartTime = Date.now();
+    environment = sanitizeEnv(env);
     serverTimeOffset = 0;
     colorCursor = 1;
 
+    const hostBay = STAGING_BAYS[0];
     players.set(sessionId, {
       sessionId,
       name: sanitizeName(name, 1),
       color: PLAYER_PALETTE[0],
       carId: sanitizeCarId(carId),
-      x: LANE_CENTERS[0],
-      z: 0,
+      slot: 0,
+      x: hostBay.x,
+      z: hostBay.distance,
       yaw: 0,
       speed: 0,
       steer: 0,
@@ -604,10 +638,14 @@ export function createMultiplayer(callbacks = {}) {
           sessionId = msg.selfId || myId;
           trafficSeed = Number(msg.trafficSeed) || 1337;
           roomStartTime = Number(msg.roomStartTime) || Date.now();
+          environment = sanitizeEnv(msg.environment);
           if (typeof msg.serverTime === 'number') {
             serverTimeOffset = msg.serverTime - Date.now();
           }
           applyRosterFromHost(msg.roster);
+          if (onEnvironmentChange) {
+            onEnvironmentChange(environment);
+          }
 
           // Keep host clock offset tight for identical shared highway traffic
           const sendPing = () => {
@@ -638,6 +676,21 @@ export function createMultiplayer(callbacks = {}) {
           applyRosterFromHost(msg.roster);
         } else if (msg.t === 'snap') {
           applySnapshotFromHost(msg.p);
+        } else if (msg.t === 'env') {
+          environment = sanitizeEnv(msg.env);
+          if (onEnvironmentChange) {
+            onEnvironmentChange(environment);
+          }
+          notifyRoster();
+        } else if (msg.t === 'crash') {
+          if (onPlayerCrash && msg.name) {
+            onPlayerCrash({
+              id: msg.id || '',
+              name: String(msg.name),
+              color: msg.color || '#ff3b5c',
+              isSelf: msg.id === sessionId,
+            });
+          }
         } else if (msg.t === 'pong') {
           if (typeof msg.st === 'number' && typeof msg.ct === 'number') {
             const now = Date.now();
@@ -675,36 +728,33 @@ export function createMultiplayer(callbacks = {}) {
     });
   }
 
+  // Shared Staging Area spawn point (used at race start AND on every crash respawn)
   function getAnchorSpawn() {
     const self = players.get(sessionId);
-    let leaderZ = 0;
-    let remoteCount = 0;
-    let idx = 0;
-
-    players.forEach((p, sid) => {
-      if (sid !== sessionId) {
-        remoteCount++;
-        if (p.z > leaderZ) leaderZ = p.z;
-      }
-      idx++;
-    });
-
-    const laneX =
-      self && Number.isFinite(self.x) && Math.abs(self.x) <= 6.5
-        ? self.x
-        : LANE_CENTERS[idx % LANE_CENTERS.length];
-
-    if (remoteCount > 0 && leaderZ > 12) {
-      return { x: laneX, distance: Math.max(0, leaderZ - 14) };
-    }
-    return { x: laneX, distance: self && self.z > 0 ? self.z : 0 };
+    const slot = self && typeof self.slot === 'number' ? self.slot : 0;
+    const bay = STAGING_BAYS[slot % STAGING_BAYS.length];
+    return {
+      x: bay.x,
+      distance: bay.distance,
+      standingStart: true,
+    };
   }
 
-  function sendState(physicsState, nowMs) {
+  function sendEnvironment(nextEnv) {
+    if (!connected || !isHost) return false;
+    const clean = sanitizeEnv(nextEnv);
+    environment = clean;
+    broadcastToGuests({ t: 'env', env: clean });
+    notifyRoster();
+    return true;
+  }
+
+  function sendState(physicsState, nowMs, force = false) {
     if (!connected || !physicsState) return;
-    if (nowMs - lastSendMs < SEND_INTERVAL_MS) return;
+    if (!force && nowMs - lastSendMs < SEND_INTERVAL_MS) return;
     lastSendMs = nowMs;
 
+    const brakeVal = Math.max(physicsState.brake || 0, physicsState.handbrake || 0);
     if (isHost) {
       const self = players.get(sessionId);
       if (!self) return;
@@ -713,10 +763,14 @@ export function createMultiplayer(callbacks = {}) {
       self.yaw = physicsState.yawVisual;
       self.speed = physicsState.speed;
       self.steer = physicsState.steerAngle;
-      self.brake = physicsState.brake;
-      self.carId = physicsState.carId || 'gt3rs';
+      self.brake = brakeVal;
+      self.carId = physicsState.carId || 'ateca';
       self.receivedAt = nowMs;
+      if (force) {
+        hostBroadcastStates();
+      }
     } else if (hostConn && hostConn.open) {
+      if (!force && isChannelCongested(hostConn)) return;
       try {
         hostConn.send({
           t: 'state',
@@ -725,9 +779,28 @@ export function createMultiplayer(callbacks = {}) {
           y: Math.round(physicsState.yawVisual * 1000) / 1000,
           v: Math.round(physicsState.speed * 100) / 100,
           s: Math.round(physicsState.steerAngle * 1000) / 1000,
-          b: Math.round(physicsState.brake * 100) / 100,
-          c: physicsState.carId || 'gt3rs',
+          b: Math.round(brakeVal * 100) / 100,
+          c: physicsState.carId || 'ateca',
         });
+      } catch {
+        // Ignore transient write error
+      }
+    }
+  }
+
+  function sendCrash() {
+    if (!connected) return;
+    const self = players.get(sessionId);
+    const selfName = self ? self.name : 'RACER';
+    const selfColor = self ? self.color : '#ff3b5c';
+    if (onPlayerCrash) {
+      onPlayerCrash({ id: sessionId, name: selfName, color: selfColor, isSelf: true });
+    }
+    if (isHost) {
+      broadcastToGuests({ t: 'crash', id: sessionId, name: selfName, color: selfColor });
+    } else if (hostConn && hostConn.open) {
+      try {
+        hostConn.send({ t: 'crash' });
       } catch {
         // Ignore transient write error
       }
@@ -758,8 +831,11 @@ export function createMultiplayer(callbacks = {}) {
     leaveRoom,
     sendState,
     sendProfile,
+    sendCrash,
+    sendEnvironment,
     getServerNow,
     getAnchorSpawn,
+    getEnvironment: () => environment,
     getRosterList,
     getRemotePlayersMap: () => players,
     getSessionId: () => sessionId,

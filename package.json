@@ -1,6 +1,6 @@
 {
   "name": "redline",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Redline — High-speed 3D night highway driving game for Web/PWA and Windows Desktop.",
   "author": "aliiabdelwahab",
   "main": "electron/main.js",

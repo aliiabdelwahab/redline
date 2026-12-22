@@ -1,20 +1,20 @@
 // 4-Car Procedural Motorsport Web Audio Engine:
-// 1. 'gt3rs'   — 992 Porsche 911 GT3 RS 4.0L Flat-Six (9,000 RPM) + 7-Speed PDK
-// 2. 'svj'     — Lamborghini Aventador SVJ 6.5L V12 w/ Gintani F1 Exhaust (8,700 RPM) + 7-Speed ISR
-// 3. 'm3gtr'   — BMW M3 GTR (E46) P60B40 4.0L V8 (8,250 RPM) + 6-Speed Straight-Cut Sequential Dogbox
-// 4. 'elantra' — Hyundai Elantra MD 2016 Built 400 KM/H Turbo Sleeper (8,500 RPM) + Turbo Spool & Flutter
+// 1. 'ateca' — SEAT Ateca (2021) 2.0L TSI Turbo-4 (6,800 RPM) + 7-Speed DSG
+// 2. 'r34'   — Nissan Skyline GT-R R34 V-Spec RB26DETT 2.6L Twin-Turbo Inline-6 (8,500 RPM) + Turbo Flutter
+// 3. 'm8'    — BMW M8 Competition Widebody S63 4.4L Twin-Turbo V8 (7,500 RPM) + 8-Speed M Steptronic
+// 4. 'm4gt3' — BMW M4 GT3 EVO P58 3.0L Twin-Turbo Race I6 (8,800 RPM) + 6-Speed Straight-Cut Xtrac Dogbox
 // Features FM combustion roughness, concrete highway slapback reflections, and zero per-frame allocations.
 
-export function createAudio(initialCarId = 'gt3rs') {
+export function createAudio(initialCarId = 'ateca') {
   let ctx = null;
   let unlocked = false;
   let muted = false;
   let volume = 0.5; // Default 50% volume
   let lastNonZeroVolume = 0.5;
   let carId =
-    initialCarId === 'svj' || initialCarId === 'm3gtr' || initialCarId === 'elantra'
+    initialCarId === 'r34' || initialCarId === 'm8' || initialCarId === 'm4gt3'
       ? initialCarId
-      : 'gt3rs';
+      : 'ateca';
 
   // Persistent master & acoustic reflection nodes
   let mixBus = null;
@@ -246,31 +246,39 @@ export function createAudio(initialCarId = 'gt3rs') {
     if (!unlocked || !oscBankL || !oscBankR || !oscHighOrder) return;
     if (typeof oscBankL.setPeriodicWave !== 'function') return;
 
-    if (carId === 'svj' && svjV12BodyWave && svjGintaniWave) {
-      oscBankL.setPeriodicWave(svjV12BodyWave);
-      oscBankR.setPeriodicWave(svjV12BodyWave);
-      oscHighOrder.setPeriodicWave(svjGintaniWave);
-    } else if (carId === 'm3gtr' && m3V8BodyWave && m3V8ScreamWave) {
-      oscBankL.setPeriodicWave(m3V8BodyWave);
-      oscBankR.setPeriodicWave(m3V8BodyWave);
-      oscHighOrder.setPeriodicWave(m3V8ScreamWave);
-    } else if (carId === 'elantra' && elantraBodyWave && elantraTurboWave) {
-      oscBankL.setPeriodicWave(elantraBodyWave);
-      oscBankR.setPeriodicWave(elantraBodyWave);
-      oscHighOrder.setPeriodicWave(elantraTurboWave);
-    } else if (gt3BoxerWave && gt3ScreamWave) {
+    if ((carId === 'r34' || carId === 'supra' || carId === 'm4csl') && gt3BoxerWave && gt3ScreamWave) {
+      // High-boost Inline-6 (RB26DETT / 2JZ-GTE / S58 CSL) singing harmonics
       oscBankL.setPeriodicWave(gt3BoxerWave);
       oscBankR.setPeriodicWave(gt3BoxerWave);
       oscHighOrder.setPeriodicWave(gt3ScreamWave);
+    } else if ((carId === 'm8' || carId === 'amggt') && m3V8BodyWave && m3V8ScreamWave) {
+      // Twin-Turbo V8 (BMW S63 / AMG Flat-Plane M178 LS2) muscle roar
+      oscBankL.setPeriodicWave(m3V8BodyWave);
+      oscBankR.setPeriodicWave(m3V8BodyWave);
+      oscHighOrder.setPeriodicWave(m3V8ScreamWave);
+    } else if ((carId === 'm4gt3' || carId === 'r8') && svjV12BodyWave && svjGintaniWave) {
+      // High-rev motorsport howl (M4 GT3 P58 Race I6 / Audi R8 5.2L V10)
+      oscBankL.setPeriodicWave(svjV12BodyWave);
+      oscBankR.setPeriodicWave(svjV12BodyWave);
+      oscHighOrder.setPeriodicWave(svjGintaniWave);
+    } else if (elantraBodyWave && elantraTurboWave) {
+      // SEAT Ateca 2.0L TSI Turbo-4
+      oscBankL.setPeriodicWave(elantraBodyWave);
+      oscBankR.setPeriodicWave(elantraBodyWave);
+      oscHighOrder.setPeriodicWave(elantraTurboWave);
     }
   }
 
   function setCar(nextCarId) {
     if (
-      nextCarId === 'svj' ||
-      nextCarId === 'm3gtr' ||
-      nextCarId === 'elantra' ||
-      nextCarId === 'gt3rs'
+      nextCarId === 'ateca' ||
+      nextCarId === 'r34' ||
+      nextCarId === 'm8' ||
+      nextCarId === 'm4gt3' ||
+      nextCarId === 'supra' ||
+      nextCarId === 'r8' ||
+      nextCarId === 'amggt' ||
+      nextCarId === 'm4csl'
     ) {
       carId = nextCarId;
       applyCarWaves();
@@ -619,7 +627,7 @@ export function createAudio(initialCarId = 'gt3rs') {
     const now = ctx.currentTime;
     const rpmVal = physicsState.rpmValue || 1000 + physicsState.rpm * 7500;
     const rpmNorm = physicsState.rpm;
-    const blipMax = carId === 'svj' ? 0.18 : 0.14;
+    const blipMax = carId === 'm4gt3' ? 0.14 : 0.15;
     const blipBoost = physicsState.blipTimer > 0 ? Math.min(1, physicsState.blipTimer / blipMax) : 0;
     const revLoad = physicsState.inReverse ? physicsState.brake * 0.65 : 0;
     const load = Math.max(physicsState.throttle, blipBoost, revLoad);
@@ -628,230 +636,216 @@ export function createAudio(initialCarId = 'gt3rs') {
     const modeScale = isPlaying ? 1.0 : 0.25;
     const fCrank = rpmVal / 60;
 
-    if (carId === 'svj') {
-      // ==== REBUILT LAMBORGHINI AVENTADOR SVJ 6.5L V12 + GINTANI F1 EXHAUST ====
-      // Base = 1.5x crank (25 -> 217.5 Hz):
-      // h2 = 3.0x (50 -> 435 Hz hollow V12 throat), h4 = 6.0x (100 -> 870 Hz TRUE V12 F1 pitch!),
-      // h6 = 9.0x (150 -> 1,305 Hz brassy Gintani trumpet roar), h8 = 12.0x (200 -> 1,740 Hz F1 shimmer)
-      const fBase = fCrank * 1.5;
-      const f3rd = fCrank * 3.0;
+    if (carId === 'm4gt3' || carId === 'r8') {
+      // ==== BMW M4 GT3 EVO (P58 Race I6 + Xtrac Dogbox) & AUDI R8 V10 (5.2L Screaming V10) ====
+      const isR8 = carId === 'r8';
+      const fBase = fCrank * (isR8 ? 2.5 : 1.5);
+      const f3rd = fCrank * (isR8 ? 5.0 : 3.0);
 
       oscBankL.frequency.setTargetAtTime(fBase, now, 0.013);
-      oscBankR.frequency.setTargetAtTime(fBase * 1.0042, now, 0.013);
-      oscHighOrder.frequency.setTargetAtTime(fBase * 0.9992, now, 0.012);
-      oscSubPulse.frequency.setTargetAtTime(f3rd, now, 0.016); // deep 6.5L V12 chest weight
+      oscBankR.frequency.setTargetAtTime(fBase * (isR8 ? 1.003 : 1.0045), now, 0.013);
+      oscHighOrder.frequency.setTargetAtTime(fBase * 0.999, now, 0.012);
+      oscSubPulse.frequency.setTargetAtTime(isR8 ? fCrank * 2.5 : f3rd, now, 0.016);
       oscPulseLfo.frequency.setTargetAtTime(Math.min(340, f3rd), now, 0.016);
 
-      // Organic V12 combustion FM roughness (gives raw mechanical ripping tear instead of clean synth!)
-      fmFilter.frequency.setTargetAtTime(65 + rpmNorm * 140, now, 0.03);
-      fmRoughnessGain.gain.setTargetAtTime(fBase * (0.042 + load * 0.035), now, 0.025);
+      fmFilter.frequency.setTargetAtTime(70 + rpmNorm * 150, now, 0.03);
+      fmRoughnessGain.gain.setTargetAtTime(fBase * (isR8 ? 0.032 + load * 0.028 : 0.048 + load * 0.04), now, 0.025);
 
-      // Gintani equal-length X-pipe trumpet progression: deep hollow growl -> soaring F1 scream above 4,800 RPM!
-      const f1Open = Math.max(0, Math.min(1, (rpmVal - 3600) / 2200));
-      const f1Howl = Math.max(0, Math.min(1, (rpmVal - 5000) / 3500));
+      const raceOpen = Math.max(0, Math.min(1, (rpmVal - 3600) / 2200));
+      const raceHowl = Math.max(0, Math.min(1, (rpmVal - 5200) / 3400));
 
-      gainBankL.gain.setTargetAtTime(0.56 - f1Howl * 0.14, now, 0.022);
-      gainBankR.gain.setTargetAtTime(0.48 + f1Open * 0.06 - f1Howl * 0.1, now, 0.022);
-      gainHighOrder.gain.setTargetAtTime(0.12 + f1Open * 0.28 + f1Howl * (0.56 + load * 0.28), now, 0.018);
-      gainSubPulse.gain.setTargetAtTime(0.44 - f1Howl * 0.2, now, 0.028);
+      gainBankL.gain.setTargetAtTime(0.56 - raceHowl * 0.14, now, 0.022);
+      gainBankR.gain.setTargetAtTime(0.48 + raceOpen * 0.06 - raceHowl * 0.1, now, 0.022);
+      gainHighOrder.gain.setTargetAtTime(0.14 + raceOpen * 0.28 + raceHowl * (0.56 + load * 0.28), now, 0.018);
+      gainSubPulse.gain.setTargetAtTime(0.44 - raceHowl * 0.18, now, 0.028);
 
-      // Hollow metallic Gintani trumpet tube formants (throaty 460 Hz + soaring 980 Hz + 1,720 Hz metallic bite)
-      formantLow.frequency.setTargetAtTime(340 + rpmNorm * 180, now, 0.03);
-      formantLow.gain.setTargetAtTime(5.2 - f1Howl * 1.6, now, 0.03);
-      formantMid.frequency.setTargetAtTime(740 + rpmNorm * 440, now, 0.025);
-      formantMid.gain.setTargetAtTime(6.8 + f1Open * 2.8, now, 0.025);
-      formantHigh.frequency.setTargetAtTime(1420 + rpmNorm * 680, now, 0.025);
-      formantHigh.gain.setTargetAtTime(4.2 + f1Open * 3.0 + f1Howl * 3.2, now, 0.025);
+      formantLow.frequency.setTargetAtTime((isR8 ? 360 : 310) + rpmNorm * 170, now, 0.03);
+      formantLow.gain.setTargetAtTime(5.4 - raceHowl * 1.4, now, 0.03);
+      formantMid.frequency.setTargetAtTime((isR8 ? 860 : 720) + rpmNorm * 440, now, 0.025);
+      formantMid.gain.setTargetAtTime(6.8 + raceOpen * 2.6, now, 0.025);
+      formantHigh.frequency.setTargetAtTime((isR8 ? 1680 : 1440) + rpmNorm * 680, now, 0.025);
+      formantHigh.gain.setTargetAtTime(4.5 + raceOpen * 3.0 + raceHowl * 3.2, now, 0.025);
 
-      // Warm realistic exhaust bandwidth (eliminates synthetic buzz above 3.4 kHz!)
-      engineLowpass.frequency.setTargetAtTime(580 + rpmNorm * 1950 + load * 1350 + f1Howl * 950, now, 0.02);
-      airRolloff.frequency.setTargetAtTime(2400 + rpmNorm * 1100 + load * 450, now, 0.03);
+      engineLowpass.frequency.setTargetAtTime(580 + rpmNorm * 2050 + load * 1450 + raceHowl * 950, now, 0.02);
+      airRolloff.frequency.setTargetAtTime(2600 + rpmNorm * 1050 + load * 450, now, 0.03);
 
-      // Raw V12 exhaust gas turbulence
       pulseFilter.frequency.setTargetAtTime(480 + rpmNorm * 1150 + load * 420, now, 0.02);
-      const pulseAmt = physicsState.crashed ? 0 : (0.06 + load * 0.14 + f1Howl * 0.09 + blipBoost * 0.16) * modeScale;
+      const pulseAmt = physicsState.crashed ? 0 : (0.06 + load * 0.14 + raceHowl * 0.09 + blipBoost * 0.16) * modeScale;
       pulseGain.gain.setTargetAtTime(pulseAmt, now, 0.02);
       pulseModDepth.gain.setTargetAtTime(pulseAmt * 0.8, now, 0.02);
 
-      // Dual V12 intake roar
-      itbFilter.frequency.setTargetAtTime(620 + rpmNorm * 1250 + load * 420, now, 0.02);
-      const itbLevel = physicsState.crashed ? 0 : (load * (0.065 + rpmNorm * 0.13 + f1Open * 0.07) + blipBoost * 0.2) * modeScale;
+      itbFilter.frequency.setTargetAtTime(640 + rpmNorm * 1350 + load * 440, now, 0.02);
+      const itbLevel = physicsState.crashed ? 0 : (load * (0.065 + rpmNorm * 0.14 + raceOpen * 0.07) + blipBoost * 0.2) * modeScale;
       itbGain.gain.setTargetAtTime(itbLevel, now, 0.018);
 
-      // Very subtle mechanical transaxle note on SVJ
-      oscTransaxle.frequency.setTargetAtTime(480 + speed * 21.0, now, 0.04);
-      oscGearHarm.frequency.setTargetAtTime(960 + speed * 42.0, now, 0.04);
-      transaxleFilter.frequency.setTargetAtTime(1000 + speed * 14, now, 0.04);
-      gainTransaxle.gain.setTargetAtTime(isPlaying && !physicsState.crashed ? Math.min(0.01, (speed / 100) * 0.01) : 0, now, 0.05);
-      gainGearHarm.gain.setTargetAtTime(0, now, 0.05);
+      // Authentic GT3 Xtrac straight-cut whine on M4 GT3; refined transaxle hum on R8 V10
+      const gearMeshMult = [1, 1.30, 1.16, 1.06, 1.0, 0.94, 0.90, 0.86][Math.min(7, gear)] || 1.0;
+      const whineBaseFreq = 360 + (speed * 18.2 + rpmNorm * 340) * gearMeshMult;
+      oscTransaxle.frequency.setTargetAtTime(whineBaseFreq, now, 0.018);
+      oscGearHarm.frequency.setTargetAtTime(whineBaseFreq * 1.995, now, 0.018);
+      transaxleFilter.frequency.setTargetAtTime(Math.min(3500, whineBaseFreq * 1.35), now, 0.025);
+      const speedActive = Math.min(1, speed / 14);
+      const driveOrCoast = 0.58 + load * 0.45 + (physicsState.brake > 0.1 ? 0.2 : 0);
+      const whineMult = isR8 ? 0.24 : 1.0;
+      const gt3WhineGain = !physicsState.crashed ? speedActive * (0.072 + rpmNorm * 0.065) * driveOrCoast * whineMult * modeScale : 0;
+      gainTransaxle.gain.setTargetAtTime(gt3WhineGain, now, 0.025);
+      gainGearHarm.gain.setTargetAtTime(gt3WhineGain * 0.42, now, 0.025);
 
-      const targetEngGain = physicsState.crashed ? 0.03 : (0.17 + load * 0.2 + rpmNorm * 0.15 + f1Howl * 0.08) * modeScale;
+      const targetEngGain = physicsState.crashed ? 0.03 : (0.17 + load * 0.2 + rpmNorm * 0.15 + raceHowl * 0.08) * modeScale;
       engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.022);
-    } else if (carId === 'm3gtr') {
-      // ==== BMW M3 GTR (E46) P60B40 4.0L V8 + ICONIC STRAIGHT-CUT SPUR-GEAR DOGBOX WHINE ====
-      // Base = 1.0x crank (19 -> 137.5 Hz): h2=2x V8 growl (275 Hz), h4=4x V8 roar (550 Hz), h8=8x race shriek (1,100 Hz)
-      const fBase = fCrank * 1.0;
+    } else if (carId === 'm8' || carId === 'amggt') {
+      // ==== BMW M8 COMPETITION (4.4L TT V8) & MERCEDES-AMG GT BLACK SERIES (4.0L Flat-Plane TT V8) ====
+      const isAmg = carId === 'amggt';
+      const fBase = fCrank * (isAmg ? 1.18 : 1.0);
       const f4th = fCrank * 4.0;
 
       oscBankL.frequency.setTargetAtTime(fBase, now, 0.014);
-      oscBankR.frequency.setTargetAtTime(fBase * 1.0075, now, 0.014); // raw asymmetrical motorsport V8 beat
+      oscBankR.frequency.setTargetAtTime(fBase * 1.007, now, 0.014);
       oscHighOrder.frequency.setTargetAtTime(fBase * 0.998, now, 0.014);
-      oscSubPulse.frequency.setTargetAtTime(fCrank * 2.0, now, 0.016); // deep burly 4.0L V8 punch
-      oscPulseLfo.frequency.setTargetAtTime(Math.min(360, f4th * 0.65), now, 0.016);
+      oscSubPulse.frequency.setTargetAtTime(fCrank * 2.0, now, 0.016);
+      oscPulseLfo.frequency.setTargetAtTime(Math.min(340, f4th * 0.65), now, 0.016);
 
-      // Gritty ALMS touring-car combustion roughness
-      fmFilter.frequency.setTargetAtTime(55 + rpmNorm * 130, now, 0.03);
-      fmRoughnessGain.gain.setTargetAtTime(fBase * (0.055 + load * 0.042), now, 0.025);
+      fmFilter.frequency.setTargetAtTime(52 + rpmNorm * 125, now, 0.03);
+      fmRoughnessGain.gain.setTargetAtTime(fBase * (0.052 + load * 0.042), now, 0.025);
 
-      const v8Snarl = Math.max(0, Math.min(1, (rpmVal - 4200) / 3800));
-      gainBankL.gain.setTargetAtTime(0.58 - v8Snarl * 0.1, now, 0.025);
-      gainBankR.gain.setTargetAtTime(0.5, now, 0.025);
-      gainHighOrder.gain.setTargetAtTime(0.14 + v8Snarl * (0.52 + load * 0.28), now, 0.02);
-      gainSubPulse.gain.setTargetAtTime(0.46 - v8Snarl * 0.14, now, 0.03);
+      const v8Snarl = Math.max(0, Math.min(1, (rpmVal - 3600) / 3600));
+      gainBankL.gain.setTargetAtTime(0.60 - v8Snarl * 0.1, now, 0.025);
+      gainBankR.gain.setTargetAtTime(0.52, now, 0.025);
+      gainHighOrder.gain.setTargetAtTime(0.14 + v8Snarl * (0.50 + load * 0.28), now, 0.02);
+      gainSubPulse.gain.setTargetAtTime(0.52 - v8Snarl * 0.14, now, 0.03);
 
-      // Raw metallic DTM/ALMS side-exit V8 exhaust formants
-      formantLow.frequency.setTargetAtTime(210 + rpmNorm * 120, now, 0.03);
-      formantLow.gain.setTargetAtTime(6.0, now, 0.03);
-      formantMid.frequency.setTargetAtTime(580 + rpmNorm * 380, now, 0.03);
-      formantMid.gain.setTargetAtTime(6.5, now, 0.03);
-      formantHigh.frequency.setTargetAtTime(1280 + rpmNorm * 620, now, 0.03);
-      formantHigh.gain.setTargetAtTime(4.8 + v8Snarl * 3.5, now, 0.03);
+      formantLow.frequency.setTargetAtTime(195 + rpmNorm * 115, now, 0.03);
+      formantLow.gain.setTargetAtTime(6.6, now, 0.03);
+      formantMid.frequency.setTargetAtTime(540 + rpmNorm * 360, now, 0.03);
+      formantMid.gain.setTargetAtTime(6.4, now, 0.03);
+      formantHigh.frequency.setTargetAtTime(1220 + rpmNorm * 580, now, 0.03);
+      formantHigh.gain.setTargetAtTime(4.4 + v8Snarl * 3.2, now, 0.03);
 
-      engineLowpass.frequency.setTargetAtTime(480 + rpmNorm * 1900 + load * 1500 + v8Snarl * 900, now, 0.02);
-      airRolloff.frequency.setTargetAtTime(2600 + rpmNorm * 950, now, 0.03);
+      engineLowpass.frequency.setTargetAtTime(460 + rpmNorm * 1850 + load * 1450 + v8Snarl * 850, now, 0.02);
+      airRolloff.frequency.setTargetAtTime(2500 + rpmNorm * 900, now, 0.03);
 
-      pulseFilter.frequency.setTargetAtTime(420 + rpmNorm * 1050 + load * 420, now, 0.02);
-      const pulseAmt = physicsState.crashed ? 0 : (0.055 + load * 0.13 + v8Snarl * 0.08 + blipBoost * 0.15) * modeScale;
+      pulseFilter.frequency.setTargetAtTime(400 + rpmNorm * 1000 + load * 420, now, 0.02);
+      const pulseAmt = physicsState.crashed ? 0 : (0.06 + load * 0.14 + v8Snarl * 0.08 + blipBoost * 0.15) * modeScale;
       pulseGain.gain.setTargetAtTime(pulseAmt, now, 0.02);
       pulseModDepth.gain.setTargetAtTime(pulseAmt * 0.85, now, 0.02);
 
-      itbFilter.frequency.setTargetAtTime(560 + rpmNorm * 1200 + load * 400, now, 0.02);
-      const itbLevel = physicsState.crashed ? 0 : (load * (0.06 + rpmNorm * 0.12) + blipBoost * 0.16) * modeScale;
+      itbFilter.frequency.setTargetAtTime(640 + rpmNorm * 1400 + load * 480, now, 0.02);
+      const itbLevel = physicsState.crashed ? 0 : (load * (0.065 + rpmNorm * 0.13) + blipBoost * 0.16) * modeScale;
       itbGain.gain.setTargetAtTime(itbLevel, now, 0.018);
 
-      // === SIGNATURE E46 M3 GTR STRAIGHT-CUT SPUR-GEAR DOGBOX WHINE ===
-      // Pitch tracks BOTH road speed AND per-gear spur tooth ratio — rises like a jet turbine under power
-      // AND wails down on deceleration/engine braking (authentic straight-cut drive + coast face whine!)
-      const gearMeshMult = [1, 1.32, 1.18, 1.07, 1.0, 0.94, 0.9][Math.min(6, gear)] || 1.0;
-      const whineBaseFreq = 340 + (speed * 18.8 + rpmNorm * 320) * gearMeshMult;
-      oscTransaxle.frequency.setTargetAtTime(whineBaseFreq, now, 0.018);
-      oscGearHarm.frequency.setTargetAtTime(whineBaseFreq * 1.996, now, 0.018);
-      transaxleFilter.frequency.setTargetAtTime(Math.min(3400, whineBaseFreq * 1.35), now, 0.025);
+      // Subtle hot-V twin-turbo spool whistle under full boost
+      const boostAmount = Math.max(0, Math.min(1, load * (0.25 + rpmNorm * 0.85)));
+      const turboFreq = 1180 + rpmNorm * 1450 + boostAmount * 760;
+      oscTransaxle.frequency.setTargetAtTime(turboFreq, now, 0.035);
+      oscGearHarm.frequency.setTargetAtTime(turboFreq * 1.5, now, 0.035);
+      transaxleFilter.frequency.setTargetAtTime(Math.min(4000, turboFreq * 1.15), now, 0.035);
+      const turboGain = !physicsState.crashed ? boostAmount * (0.028 + v8Snarl * 0.026) * modeScale : 0;
+      gainTransaxle.gain.setTargetAtTime(turboGain, now, 0.04);
+      gainGearHarm.gain.setTargetAtTime(turboGain * 0.3, now, 0.04);
 
-      const speedActive = Math.min(1, speed / 14);
-      // Whines prominently under throttle AND stays hauntingly loud on lift-off/decel!
-      const driveOrCoast = 0.62 + load * 0.45 + (physicsState.brake > 0.1 ? 0.2 : 0);
-      const m3WhineGain =
-        !physicsState.crashed
-          ? speedActive * (0.085 + rpmNorm * 0.075) * driveOrCoast * modeScale
-          : 0;
-      gainTransaxle.gain.setTargetAtTime(m3WhineGain, now, 0.025);
-      gainGearHarm.gain.setTargetAtTime(m3WhineGain * 0.44, now, 0.025);
-
-      const targetEngGain = physicsState.crashed ? 0.03 : (0.15 + load * 0.18 + rpmNorm * 0.13 + v8Snarl * 0.07) * modeScale;
+      const targetEngGain = physicsState.crashed ? 0.03 : (0.16 + load * 0.19 + rpmNorm * 0.13 + v8Snarl * 0.07) * modeScale;
       engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.025);
-    } else if (carId === 'elantra') {
-      // ==== HYUNDAI ELANTRA MD 2016 — 400 KM/H BUILT TURBO SLEEPER ====
-      const fBase = fCrank * 1.0;
-      const f2nd = fCrank * 2.0;
-
-      oscBankL.frequency.setTargetAtTime(fBase, now, 0.014);
-      oscBankR.frequency.setTargetAtTime(fBase * 1.005, now, 0.014);
-      oscHighOrder.frequency.setTargetAtTime(fBase * 0.999, now, 0.014);
-      oscSubPulse.frequency.setTargetAtTime(f2nd, now, 0.016);
-      oscPulseLfo.frequency.setTargetAtTime(Math.min(340, f2nd * 1.1), now, 0.016);
-
-      fmFilter.frequency.setTargetAtTime(65 + rpmNorm * 150, now, 0.03);
-      fmRoughnessGain.gain.setTargetAtTime(fBase * (0.045 + load * 0.04), now, 0.025);
-
-      const boostZone = Math.max(0, Math.min(1, (rpmVal - 3000) / 3400));
-      gainBankL.gain.setTargetAtTime(0.56 - boostZone * 0.12, now, 0.025);
-      gainBankR.gain.setTargetAtTime(0.48, now, 0.025);
-      gainHighOrder.gain.setTargetAtTime(0.14 + boostZone * (0.56 + load * 0.28), now, 0.02);
-      gainSubPulse.gain.setTargetAtTime(0.48 - boostZone * 0.16, now, 0.03);
-
-      formantLow.frequency.setTargetAtTime(220 + rpmNorm * 130, now, 0.03);
-      formantLow.gain.setTargetAtTime(5.6, now, 0.03);
-      formantMid.frequency.setTargetAtTime(600 + rpmNorm * 420, now, 0.03);
-      formantMid.gain.setTargetAtTime(6.2 + boostZone * 2.0, now, 0.03);
-      formantHigh.frequency.setTargetAtTime(1350 + rpmNorm * 720, now, 0.03);
-      formantHigh.gain.setTargetAtTime(4.2 + boostZone * 3.8, now, 0.03);
-
-      engineLowpass.frequency.setTargetAtTime(520 + rpmNorm * 2100 + load * 1500 + boostZone * 1100, now, 0.02);
-      airRolloff.frequency.setTargetAtTime(2700 + rpmNorm * 950, now, 0.03);
-
-      pulseFilter.frequency.setTargetAtTime(460 + rpmNorm * 1100 + load * 480, now, 0.02);
-      const pulseAmt = physicsState.crashed ? 0 : (0.05 + load * 0.13 + boostZone * 0.09 + blipBoost * 0.15) * modeScale;
-      pulseGain.gain.setTargetAtTime(pulseAmt, now, 0.02);
-      pulseModDepth.gain.setTargetAtTime(pulseAmt * 0.85, now, 0.02);
-
-      // High-flow open-cone turbo intake suction
-      itbFilter.frequency.setTargetAtTime(820 + rpmNorm * 1850 + load * 620, now, 0.02);
-      const itbLevel = physicsState.crashed ? 0 : (load * (0.075 + rpmNorm * 0.15 + boostZone * 0.08) + blipBoost * 0.18) * modeScale;
-      itbGain.gain.setTargetAtTime(itbLevel, now, 0.018);
-
-      // === BIG-TURBO SPOOL WHISTLE (Garrett GTX 35+ PSI Spool!) ===
-      const boostAmount = Math.max(0, Math.min(1, load * (0.28 + rpmNorm * 0.92)));
-      const turboFreq = 1280 + rpmNorm * 1650 + boostAmount * 980;
-      oscTransaxle.frequency.setTargetAtTime(turboFreq, now, 0.03);
-      oscGearHarm.frequency.setTargetAtTime(turboFreq * 1.498, now, 0.03);
-      transaxleFilter.frequency.setTargetAtTime(Math.min(4400, turboFreq * 1.15), now, 0.03);
-
-      const turboGain = !physicsState.crashed ? boostAmount * (0.048 + boostZone * 0.045) * modeScale : 0;
-      gainTransaxle.gain.setTargetAtTime(turboGain, now, 0.035);
-      gainGearHarm.gain.setTargetAtTime(turboGain * 0.36, now, 0.035);
-
-      const targetEngGain = physicsState.crashed ? 0.03 : (0.16 + load * 0.19 + rpmNorm * 0.14 + boostZone * 0.08) * modeScale;
-      engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.024);
-    } else {
-      // ==== PORSCHE 911 GT3 RS 4.0L FLAT-SIX (9,000 RPM) ====
-      const fBase = fCrank * 1.5;
+    } else if (carId === 'r34' || carId === 'supra' || carId === 'm4csl') {
+      // ==== TURBO INLINE-6 LEGENDS (GT-R R34 RB26 / SUPRA MK4 2JZ-GTE / BMW M4 CSL 500-SPEC S58) ====
+      const fBase = fCrank * (carId === 'm4csl' ? 1.62 : 1.5);
       const f3rd = fCrank * 3.0;
 
       oscBankL.frequency.setTargetAtTime(fBase, now, 0.014);
-      oscBankR.frequency.setTargetAtTime(fBase * 1.0055, now, 0.014);
+      oscBankR.frequency.setTargetAtTime(fBase * 1.005, now, 0.014);
       oscHighOrder.frequency.setTargetAtTime(fBase * 0.9985, now, 0.014);
       oscSubPulse.frequency.setTargetAtTime(f3rd, now, 0.016);
-      oscPulseLfo.frequency.setTargetAtTime(f3rd, now, 0.016);
+      oscPulseLfo.frequency.setTargetAtTime(Math.min(340, f3rd), now, 0.016);
 
-      fmFilter.frequency.setTargetAtTime(75 + rpmNorm * 135, now, 0.03);
-      fmRoughnessGain.gain.setTargetAtTime(fBase * (0.034 + load * 0.028), now, 0.025);
+      fmFilter.frequency.setTargetAtTime(72 + rpmNorm * 140, now, 0.03);
+      fmRoughnessGain.gain.setTargetAtTime(fBase * (0.038 + load * 0.032), now, 0.025);
 
-      const valveOpen = Math.max(0, Math.min(1, (rpmVal - 4200) / 2200));
-      const screamZone = Math.max(0, Math.min(1, (rpmVal - 5600) / 3200));
+      const boostZone = Math.max(0, Math.min(1, (rpmVal - 3400) / 2800));
+      const rbHowl = Math.max(0, Math.min(1, (rpmVal - 5200) / 3200));
+      gainBankL.gain.setTargetAtTime(0.56 - rbHowl * 0.14, now, 0.025);
+      gainBankR.gain.setTargetAtTime(0.46 + boostZone * 0.08 - rbHowl * 0.1, now, 0.025);
+      gainHighOrder.gain.setTargetAtTime(0.08 + boostZone * 0.24 + rbHowl * (0.50 + load * 0.28), now, 0.02);
+      gainSubPulse.gain.setTargetAtTime(0.38 - rbHowl * 0.16, now, 0.03);
 
-      gainBankL.gain.setTargetAtTime(0.56 - screamZone * 0.14, now, 0.025);
-      gainBankR.gain.setTargetAtTime(0.46 + valveOpen * 0.08 - screamZone * 0.1, now, 0.025);
-      gainHighOrder.gain.setTargetAtTime(0.06 + valveOpen * 0.22 + screamZone * (0.48 + load * 0.28), now, 0.02);
-      gainSubPulse.gain.setTargetAtTime(0.36 - screamZone * 0.18, now, 0.03);
+      formantLow.frequency.setTargetAtTime(250 + rpmNorm * 110, now, 0.03);
+      formantLow.gain.setTargetAtTime(5.0, now, 0.03);
+      formantMid.frequency.setTargetAtTime(640 + rpmNorm * 460, now, 0.03);
+      formantMid.gain.setTargetAtTime(6.4 + boostZone * 1.8, now, 0.03);
+      formantHigh.frequency.setTargetAtTime(1450 + rpmNorm * 950, now, 0.03);
+      formantHigh.gain.setTargetAtTime(4.2 + boostZone * 3.8 + rbHowl * 3.6, now, 0.03);
 
-      formantLow.frequency.setTargetAtTime(260, now, 0.03);
-      formantLow.gain.setTargetAtTime(4.5, now, 0.03);
-      formantMid.frequency.setTargetAtTime(640 + rpmNorm * 480, now, 0.03);
-      formantMid.gain.setTargetAtTime(6.0, now, 0.03);
-      formantHigh.frequency.setTargetAtTime(1480 + rpmNorm * 1150, now, 0.03);
-      formantHigh.gain.setTargetAtTime(4.0 + valveOpen * 4.5 + screamZone * 4.0, now, 0.03);
+      engineLowpass.frequency.setTargetAtTime(520 + rpmNorm * 2400 + load * 1850 + rbHowl * 1400, now, 0.02);
+      airRolloff.frequency.setTargetAtTime(2850 + rpmNorm * 950, now, 0.03);
 
-      engineLowpass.frequency.setTargetAtTime(520 + rpmNorm * 2600 + load * 2000 + screamZone * 1600, now, 0.02);
-      airRolloff.frequency.setTargetAtTime(2900 + rpmNorm * 950, now, 0.03);
-
-      pulseFilter.frequency.setTargetAtTime(460 + rpmNorm * 1450 + load * 520, now, 0.02);
-      const pulseAmt = physicsState.crashed ? 0 : (0.04 + load * 0.12 + screamZone * 0.09 + blipBoost * 0.14) * modeScale;
+      pulseFilter.frequency.setTargetAtTime(460 + rpmNorm * 1300 + load * 500, now, 0.02);
+      const pulseAmt = physicsState.crashed ? 0 : (0.045 + load * 0.12 + rbHowl * 0.09 + blipBoost * 0.15) * modeScale;
       pulseGain.gain.setTargetAtTime(pulseAmt, now, 0.02);
       pulseModDepth.gain.setTargetAtTime(pulseAmt * 0.85, now, 0.02);
 
-      itbFilter.frequency.setTargetAtTime(680 + rpmNorm * 1650 + load * 520, now, 0.02);
-      const itbLevel = physicsState.crashed ? 0 : (load * (0.06 + rpmNorm * 0.14 + valveOpen * 0.08) + blipBoost * 0.18) * modeScale;
+      itbFilter.frequency.setTargetAtTime(800 + rpmNorm * 1850 + load * 620, now, 0.02);
+      const itbLevel = physicsState.crashed ? 0 : (load * (0.075 + rpmNorm * 0.15 + boostZone * 0.08) + blipBoost * 0.18) * modeScale;
       itbGain.gain.setTargetAtTime(itbLevel, now, 0.018);
 
-      oscTransaxle.frequency.setTargetAtTime(580 + speed * 27.0, now, 0.035);
-      oscGearHarm.frequency.setTargetAtTime(1160 + speed * 54.0, now, 0.035);
-      transaxleFilter.frequency.setTargetAtTime(1150 + speed * 18, now, 0.04);
-      const gt3Whine = isPlaying && !physicsState.crashed ? Math.min(0.022, (speed / 88) * (0.008 + load * 0.014)) : 0;
-      gainTransaxle.gain.setTargetAtTime(gt3Whine, now, 0.04);
-      gainGearHarm.gain.setTargetAtTime(gt3Whine * 0.2, now, 0.04);
+      // Iconic RB26 twin-turbo spool whistle
+      const boostAmount = Math.max(0, Math.min(1, load * (0.28 + rpmNorm * 0.92)));
+      const turboFreq = 1320 + rpmNorm * 1650 + boostAmount * 980;
+      oscTransaxle.frequency.setTargetAtTime(turboFreq, now, 0.03);
+      oscGearHarm.frequency.setTargetAtTime(turboFreq * 1.498, now, 0.03);
+      transaxleFilter.frequency.setTargetAtTime(Math.min(4400, turboFreq * 1.15), now, 0.03);
+      const turboGain = !physicsState.crashed ? boostAmount * (0.046 + boostZone * 0.044) * modeScale : 0;
+      gainTransaxle.gain.setTargetAtTime(turboGain, now, 0.035);
+      gainGearHarm.gain.setTargetAtTime(turboGain * 0.36, now, 0.035);
 
-      const targetEngGain = physicsState.crashed ? 0.03 : (0.14 + load * 0.18 + rpmNorm * 0.14 + screamZone * 0.08) * modeScale;
+      const targetEngGain = physicsState.crashed ? 0.03 : (0.15 + load * 0.19 + rpmNorm * 0.14 + rbHowl * 0.08) * modeScale;
+      engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.025);
+    } else {
+      // ==== SEAT ATECA (2021) — 2.0L TSI TURBO-4 + 7-SPEED DSG ====
+      const fBase = fCrank * 1.0;
+      const f2nd = fCrank * 2.0;
+
+      oscBankL.frequency.setTargetAtTime(fBase, now, 0.015);
+      oscBankR.frequency.setTargetAtTime(fBase * 1.004, now, 0.015);
+      oscHighOrder.frequency.setTargetAtTime(fBase * 0.999, now, 0.015);
+      oscSubPulse.frequency.setTargetAtTime(f2nd, now, 0.018);
+      oscPulseLfo.frequency.setTargetAtTime(Math.min(280, f2nd * 1.05), now, 0.018);
+
+      fmFilter.frequency.setTargetAtTime(60 + rpmNorm * 130, now, 0.03);
+      fmRoughnessGain.gain.setTargetAtTime(fBase * (0.038 + load * 0.034), now, 0.025);
+
+      const boostZone = Math.max(0, Math.min(1, (rpmVal - 2400) / 3000));
+      gainBankL.gain.setTargetAtTime(0.55 - boostZone * 0.1, now, 0.025);
+      gainBankR.gain.setTargetAtTime(0.46, now, 0.025);
+      gainHighOrder.gain.setTargetAtTime(0.10 + boostZone * (0.44 + load * 0.24), now, 0.02);
+      gainSubPulse.gain.setTargetAtTime(0.46 - boostZone * 0.14, now, 0.03);
+
+      formantLow.frequency.setTargetAtTime(210 + rpmNorm * 110, now, 0.03);
+      formantLow.gain.setTargetAtTime(5.2, now, 0.03);
+      formantMid.frequency.setTargetAtTime(560 + rpmNorm * 360, now, 0.03);
+      formantMid.gain.setTargetAtTime(5.6 + boostZone * 1.6, now, 0.03);
+      formantHigh.frequency.setTargetAtTime(1250 + rpmNorm * 580, now, 0.03);
+      formantHigh.gain.setTargetAtTime(3.4 + boostZone * 2.8, now, 0.03);
+
+      engineLowpass.frequency.setTargetAtTime(460 + rpmNorm * 1750 + load * 1300 + boostZone * 850, now, 0.02);
+      airRolloff.frequency.setTargetAtTime(2450 + rpmNorm * 850, now, 0.03);
+
+      pulseFilter.frequency.setTargetAtTime(420 + rpmNorm * 950 + load * 400, now, 0.02);
+      const pulseAmt = physicsState.crashed ? 0 : (0.045 + load * 0.11 + boostZone * 0.07 + blipBoost * 0.12) * modeScale;
+      pulseGain.gain.setTargetAtTime(pulseAmt, now, 0.02);
+      pulseModDepth.gain.setTargetAtTime(pulseAmt * 0.8, now, 0.02);
+
+      itbFilter.frequency.setTargetAtTime(760 + rpmNorm * 1550 + load * 520, now, 0.02);
+      const itbLevel = physicsState.crashed ? 0 : (load * (0.055 + rpmNorm * 0.12 + boostZone * 0.06) + blipBoost * 0.14) * modeScale;
+      itbGain.gain.setTargetAtTime(itbLevel, now, 0.018);
+
+      const boostAmount = Math.max(0, Math.min(1, load * (0.24 + rpmNorm * 0.78)));
+      const turboFreq = 1150 + rpmNorm * 1350 + boostAmount * 700;
+      oscTransaxle.frequency.setTargetAtTime(turboFreq, now, 0.035);
+      oscGearHarm.frequency.setTargetAtTime(turboFreq * 1.5, now, 0.035);
+      transaxleFilter.frequency.setTargetAtTime(Math.min(3800, turboFreq * 1.15), now, 0.035);
+      const turboGain = !physicsState.crashed ? boostAmount * (0.026 + boostZone * 0.024) * modeScale : 0;
+      gainTransaxle.gain.setTargetAtTime(turboGain, now, 0.04);
+      gainGearHarm.gain.setTargetAtTime(turboGain * 0.25, now, 0.04);
+
+      const targetEngGain = physicsState.crashed ? 0.03 : (0.14 + load * 0.17 + rpmNorm * 0.12 + boostZone * 0.06) * modeScale;
       engineBusGain.gain.setTargetAtTime(targetEngGain, now, 0.025);
     }
 
@@ -937,69 +931,66 @@ export function createAudio(initialCarId = 'gt3rs') {
     if (!unlocked || !ctx || ctx.state !== 'running' || muted || !noiseBuffer) return;
     const now = ctx.currentTime;
 
-    if (carId === 'svj') {
-      // 78ms brutal single-clutch ISR Corsa fuel-cut + hollow resonant Gintani cannon crack!
-      shiftCutUntil = now + 0.092;
-      cutGain.gain.cancelScheduledValues(now);
-      cutGain.gain.setValueAtTime(cutGain.gain.value, now);
-      cutGain.gain.linearRampToValueAtTime(0.05, now + 0.005);
-      cutGain.gain.setValueAtTime(0.05, now + 0.072);
-      cutGain.gain.linearRampToValueAtTime(1.0, now + 0.088);
-
-      triggerGintaniBang(now + 0.01, 0.85 + rpmNorm * 0.3);
-      return;
-    }
-
-    if (carId === 'm3gtr') {
-      // 56ms ALMS sequential dogbox cut + sharp mechanical dog-ring CLACK & V8 exhaust pop!
+    if (carId === 'm4gt3' || carId === 'r8' || carId === 'm4csl') {
+      // Brutal sequential / hyper-spec fuel-cut + mechanical CLACK & race exhaust bang!
       shiftCutUntil = now + 0.068;
       cutGain.gain.cancelScheduledValues(now);
       cutGain.gain.setValueAtTime(cutGain.gain.value, now);
-      cutGain.gain.linearRampToValueAtTime(0.08, now + 0.004);
-      cutGain.gain.setValueAtTime(0.08, now + 0.048);
+      cutGain.gain.linearRampToValueAtTime(0.05, now + 0.004);
+      cutGain.gain.setValueAtTime(0.05, now + 0.048);
       cutGain.gain.linearRampToValueAtTime(1.0, now + 0.064);
 
-      // Mechanical sequential dog-ring metallic CLACK!
       const clack = ctx.createOscillator();
       clack.type = 'triangle';
-      clack.frequency.setValueAtTime(920, now + 0.012);
-      clack.frequency.exponentialRampToValueAtTime(240, now + 0.042);
+      clack.frequency.setValueAtTime(920, now + 0.01);
+      clack.frequency.exponentialRampToValueAtTime(240, now + 0.04);
       const cg = ctx.createGain();
-      cg.gain.setValueAtTime(0.22, now + 0.012);
-      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+      cg.gain.setValueAtTime(0.22, now + 0.01);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
       clack.connect(cg);
       cg.connect(mixBus);
-      clack.start(now + 0.012);
-      clack.stop(now + 0.052);
+      clack.start(now + 0.01);
+      clack.stop(now + 0.048);
 
-      // Side-exit V8 exhaust bark
+      triggerGintaniBang(now + 0.008, 0.78 + rpmNorm * 0.28);
+      return;
+    }
+
+    if (carId === 'm8' || carId === 'amggt') {
+      // Twin-turbo V8 upshift bark
+      shiftCutUntil = now + 0.062;
+      cutGain.gain.cancelScheduledValues(now);
+      cutGain.gain.setValueAtTime(cutGain.gain.value, now);
+      cutGain.gain.linearRampToValueAtTime(0.08, now + 0.004);
+      cutGain.gain.setValueAtTime(0.08, now + 0.044);
+      cutGain.gain.linearRampToValueAtTime(1.0, now + 0.058);
+
       const src = ctx.createBufferSource();
       src.buffer = noiseBuffer;
       const filt = ctx.createBiquadFilter();
       filt.type = 'bandpass';
-      filt.frequency.setValueAtTime(420, now);
-      filt.frequency.exponentialRampToValueAtTime(135, now + 0.075);
+      filt.frequency.setValueAtTime(380, now);
+      filt.frequency.exponentialRampToValueAtTime(125, now + 0.078);
       filt.Q.value = 2.6;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.38, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      g.gain.setValueAtTime(0.42, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.088);
       src.connect(filt);
       filt.connect(g);
       g.connect(sfxBus);
-      src.start(now, Math.random() * 1.1, 0.092);
+      src.start(now, Math.random() * 1.1, 0.095);
       return;
     }
 
-    if (carId === 'elantra') {
-      // 44ms built 6-DCT turbo upshift: sharp fuel-cut pop + crisp blow-off valve chirp!
-      shiftCutUntil = now + 0.056;
+    if (carId === 'r34' || carId === 'supra') {
+      // RB26DETT / 2JZ-GTE turbo upshift: sharp exhaust pop + iconic blow-off valve chirp!
+      shiftCutUntil = now + 0.068;
       cutGain.gain.cancelScheduledValues(now);
       cutGain.gain.setValueAtTime(cutGain.gain.value, now);
       cutGain.gain.linearRampToValueAtTime(0.06, now + 0.004);
-      cutGain.gain.setValueAtTime(0.06, now + 0.038);
-      cutGain.gain.linearRampToValueAtTime(1.0, now + 0.052);
+      cutGain.gain.setValueAtTime(0.06, now + 0.046);
+      cutGain.gain.linearRampToValueAtTime(1.0, now + 0.062);
 
-      // Turbo downpipe exhaust bark
       const popSrc = ctx.createBufferSource();
       popSrc.buffer = noiseBuffer;
       const popFilt = ctx.createBiquadFilter();
@@ -1015,7 +1006,6 @@ export function createAudio(initialCarId = 'gt3rs') {
       pg.connect(sfxBus);
       popSrc.start(now, Math.random() * 1.1, 0.095);
 
-      // Crisp blow-off valve "TSSSH!" release
       const bovSrc = ctx.createBufferSource();
       bovSrc.buffer = noiseBuffer;
       const bovFilt = ctx.createBiquadFilter();
@@ -1034,50 +1024,33 @@ export function createAudio(initialCarId = 'gt3rs') {
       return;
     }
 
-    // 42ms Porsche 911 GT3 RS PDK dual-clutch spark-cut "BRAP-CRACK!"
-    shiftCutUntil = now + 0.064;
+    // SEAT Ateca 7-Speed DSG crisp "DSG fart" dual-clutch upshift snap!
+    shiftCutUntil = now + 0.056;
     cutGain.gain.cancelScheduledValues(now);
     cutGain.gain.setValueAtTime(cutGain.gain.value, now);
-    cutGain.gain.linearRampToValueAtTime(0.08, now + 0.004);
-    cutGain.gain.setValueAtTime(0.08, now + 0.04);
-    cutGain.gain.linearRampToValueAtTime(1.0, now + 0.058);
+    cutGain.gain.linearRampToValueAtTime(0.1, now + 0.004);
+    cutGain.gain.setValueAtTime(0.1, now + 0.036);
+    cutGain.gain.linearRampToValueAtTime(1.0, now + 0.052);
 
-    const intensity = 0.78 + rpmNorm * 0.42;
+    const intensity = 0.65 + rpmNorm * 0.35;
 
     const barkSrc = ctx.createBufferSource();
     barkSrc.buffer = noiseBuffer;
     const barkFilt = ctx.createBiquadFilter();
     barkFilt.type = 'bandpass';
-    barkFilt.frequency.setValueAtTime(540 + rpmNorm * 240, now);
-    barkFilt.frequency.exponentialRampToValueAtTime(140, now + 0.08);
+    barkFilt.frequency.setValueAtTime(480 + rpmNorm * 200, now);
+    barkFilt.frequency.exponentialRampToValueAtTime(140, now + 0.075);
     barkFilt.Q.value = 2.4;
 
     const barkGain = ctx.createGain();
     barkGain.gain.setValueAtTime(0.01, now);
-    barkGain.gain.linearRampToValueAtTime(0.42 * intensity, now + 0.006);
-    barkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    barkGain.gain.linearRampToValueAtTime(0.32 * intensity, now + 0.006);
+    barkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
 
     barkSrc.connect(barkFilt);
     barkFilt.connect(barkGain);
     barkGain.connect(sfxBus);
-    barkSrc.start(now, Math.random() * 1.2, 0.1);
-
-    const crackSrc = ctx.createBufferSource();
-    crackSrc.buffer = noiseBuffer;
-    const crackFilt = ctx.createBiquadFilter();
-    crackFilt.type = 'bandpass';
-    crackFilt.frequency.setValueAtTime(2100, now + 0.004);
-    crackFilt.frequency.exponentialRampToValueAtTime(720, now + 0.048);
-    crackFilt.Q.value = 3.0;
-
-    const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(0.3 * intensity, now + 0.004);
-    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.056);
-
-    crackSrc.connect(crackFilt);
-    crackFilt.connect(crackGain);
-    crackGain.connect(sfxBus);
-    crackSrc.start(now + 0.004, Math.random() * 1.2, 0.062);
+    barkSrc.start(now, Math.random() * 1.2, 0.095);
   }
 
   // Downshift rev-match blip
@@ -1085,26 +1058,25 @@ export function createAudio(initialCarId = 'gt3rs') {
     if (!unlocked || !ctx || ctx.state !== 'running' || muted || !noiseBuffer) return;
     const now = ctx.currentTime;
 
-    if (carId === 'svj') {
+    if (carId === 'm4gt3' || carId === 'r8' || carId === 'amggt' || carId === 'm4csl') {
       const blipSrc = ctx.createBufferSource();
       blipSrc.buffer = noiseBuffer;
       const filt = ctx.createBiquadFilter();
       filt.type = 'bandpass';
       filt.frequency.setValueAtTime(640 + rpmNorm * 320, now);
       filt.frequency.exponentialRampToValueAtTime(1480 + rpmNorm * 420, now + 0.06);
-      filt.frequency.exponentialRampToValueAtTime(480, now + 0.18);
+      filt.frequency.exponentialRampToValueAtTime(480, now + 0.16);
       filt.Q.value = 2.8;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.01, now);
       g.gain.linearRampToValueAtTime(0.34, now + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
       blipSrc.connect(filt);
       filt.connect(g);
       g.connect(sfxBus);
-      blipSrc.start(now, Math.random() * 1.1, 0.2);
+      blipSrc.start(now, Math.random() * 1.1, 0.18);
 
-      // Hollow Gintani pop after the blip!
-      triggerGintaniBang(now + 0.09, 0.65);
+      triggerGintaniBang(now + 0.08, 0.6);
       return;
     }
 
@@ -1112,13 +1084,13 @@ export function createAudio(initialCarId = 'gt3rs') {
     blipSrc.buffer = noiseBuffer;
     const filt = ctx.createBiquadFilter();
     filt.type = 'bandpass';
-    filt.frequency.setValueAtTime(carId === 'm3gtr' ? 460 + rpmNorm * 280 : 560 + rpmNorm * 360, now);
-    filt.frequency.exponentialRampToValueAtTime(carId === 'm3gtr' ? 1120 + rpmNorm * 380 : 1380 + rpmNorm * 520, now + 0.055);
-    filt.frequency.exponentialRampToValueAtTime(380, now + 0.15);
+    filt.frequency.setValueAtTime(carId === 'm8' ? 440 + rpmNorm * 260 : 540 + rpmNorm * 340, now);
+    filt.frequency.exponentialRampToValueAtTime(carId === 'm8' ? 1080 + rpmNorm * 360 : 1340 + rpmNorm * 480, now + 0.055);
+    filt.frequency.exponentialRampToValueAtTime(360, now + 0.15);
     filt.Q.value = 2.6;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.01, now);
-    g.gain.linearRampToValueAtTime(0.32, now + 0.028);
+    g.gain.linearRampToValueAtTime(0.3, now + 0.028);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     blipSrc.connect(filt);
     filt.connect(g);
@@ -1126,25 +1098,24 @@ export function createAudio(initialCarId = 'gt3rs') {
     blipSrc.start(now, Math.random() * 1.1, 0.17);
   }
 
-  // Lift-off exhaust overrun pops
+  // Lift-off exhaust overrun pops & R34 compressor surge flutter
   function playLiftOffOverrun() {
     if (!unlocked || !ctx || ctx.state !== 'running' || muted || !noiseBuffer) return;
     const now = ctx.currentTime;
     if (now - lastOverrunTime < 0.42) return;
     lastOverrunTime = now;
 
-    if (carId === 'svj') {
-      // Signature Gintani hollow pipe pop-pop-bang overrun salvo!
-      const offsets = [0.035, 0.11, 0.205, 0.31];
-      const vols = [0.58, 0.48, 0.66, 0.42];
+    if (carId === 'm4gt3' || carId === 'r8' || carId === 'amggt' || carId === 'm4csl') {
+      const offsets = [0.03, 0.10, 0.19, 0.29];
+      const vols = [0.55, 0.46, 0.62, 0.40];
       for (let i = 0; i < offsets.length; i++) {
         triggerGintaniBang(now + offsets[i] + Math.random() * 0.018, vols[i]);
       }
       return;
     }
 
-    if (carId === 'elantra') {
-      // Iconic big-turbo compressor surge flutter ("STU-TU-TU-TU!") + exhaust crackle!
+    if (carId === 'r34' || carId === 'supra') {
+      // Iconic RB26DETT twin-turbo compressor surge flutter ("STU-TU-TU-TU!") + exhaust crackle!
       const flutterOffsets = [0.015, 0.075, 0.145, 0.225];
       const flutterFreqs = [2950, 2400, 1880, 1420];
       const flutterVols = [0.26, 0.22, 0.17, 0.12];
@@ -1166,7 +1137,6 @@ export function createAudio(initialCarId = 'gt3rs') {
         g.connect(mixBus);
         src.start(t, Math.random() * 1.1, 0.068);
       }
-      // Two subtle downpipe overrun pops underneath
       for (let j = 0; j < 2; j++) {
         const tp = now + 0.05 + j * 0.095;
         const pSrc = ctx.createBufferSource();
@@ -1186,17 +1156,17 @@ export function createAudio(initialCarId = 'gt3rs') {
       return;
     }
 
-    const pops = carId === 'm3gtr' ? 3 : 2 + (Math.random() < 0.5 ? 1 : 0);
+    const pops = carId === 'm8' ? 3 : 2;
     for (let i = 0; i < pops; i++) {
       const t = now + 0.025 + i * (0.048 + Math.random() * 0.03);
       const src = ctx.createBufferSource();
       src.buffer = noiseBuffer;
       const filt = ctx.createBiquadFilter();
       filt.type = 'bandpass';
-      filt.frequency.setValueAtTime((carId === 'm3gtr' ? 620 : 880) + Math.random() * 520, t);
+      filt.frequency.setValueAtTime((carId === 'm8' ? 560 : 780) + Math.random() * 440, t);
       filt.Q.value = 3.2;
       const g = ctx.createGain();
-      g.gain.setValueAtTime((carId === 'm3gtr' ? 0.22 : 0.16) - i * 0.035, t);
+      g.gain.setValueAtTime((carId === 'm8' ? 0.24 : 0.14) - i * 0.035, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.052);
       src.connect(filt);
       filt.connect(g);

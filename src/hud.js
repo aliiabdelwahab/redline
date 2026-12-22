@@ -15,6 +15,8 @@ export function createHUD(callbacks) {
     onStartDrive,
     onRestartDrive,
     onSelectCar,
+    onSubmitCheatCode,
+    onSelectEnvironment,
     onCycleCar,
     onCycleBeams,
     onRequestGyro,
@@ -29,8 +31,6 @@ export function createHUD(callbacks) {
     onBindWheelControl,
     onUpdateWheelSettings,
     onResetWheelConfig,
-    onSubmitPinCode,
-    onClosePinModal,
     onTogglePause,
     onResumeDrive,
     onReturnToMenu,
@@ -55,7 +55,6 @@ export function createHUD(callbacks) {
   const overlayCrash = document.getElementById('overlay-crash');
   const overlayPause = document.getElementById('overlay-pause');
   const overlayWheel = document.getElementById('overlay-wheel');
-  const overlayPin = document.getElementById('overlay-pin');
   const overlayMp = document.getElementById('overlay-mp');
   const overlayUpdate = document.getElementById('overlay-update');
   const fxFlash = document.getElementById('fx-flash');
@@ -67,6 +66,7 @@ export function createHUD(callbacks) {
   const comboEl = document.getElementById('hud-combo');
   const comboBar = document.getElementById('hud-combo-bar');
   const nearMissEl = document.getElementById('hud-nearmiss');
+  const crashFeedEl = document.getElementById('hud-crash-feed');
 
   const speedEl = document.getElementById('hud-speed');
   const gearEl = document.getElementById('hud-gear');
@@ -118,15 +118,9 @@ export function createHUD(callbacks) {
 
   const startBrandBadge = document.getElementById('start-brand-badge');
   const carCards = overlayStart ? overlayStart.querySelectorAll('[data-car]') : [];
-  const elantraCard = document.getElementById('car-opt-elantra');
-  const elantraLockTag = document.getElementById('elantra-lock-tag');
-  const elantraCardSpec = document.getElementById('elantra-card-spec');
-  const pinSlotsWrap = document.getElementById('pin-slots');
-  const pinSlots = overlayPin ? overlayPin.querySelectorAll('[data-pin-slot]') : [];
-  const pinFeedbackEl = document.getElementById('pin-feedback');
-  const pinKeyButtons = overlayPin ? overlayPin.querySelectorAll('[data-pin-key]') : [];
-  const pinActionButtons = overlayPin ? overlayPin.querySelectorAll('[data-pin-action]') : [];
-  const btnPinCancel = document.getElementById('btn-pin-cancel');
+  const garageFeedbackEl = document.getElementById('garage-feedback');
+  const cheatCodeInput = document.getElementById('cheat-code-input');
+  const btnCheatApply = document.getElementById('btn-cheat-apply');
   const startBestEl = document.getElementById('start-best');
   const startSteerModeEl = document.getElementById('start-steer-mode');
   const btnStartDrive = document.getElementById('btn-start-drive');
@@ -181,6 +175,9 @@ export function createHUD(callbacks) {
   const btnMpCopyCode = document.getElementById('btn-mp-copy-code');
   const mpRosterCount = document.getElementById('mp-roster-count');
   const mpRosterList = document.getElementById('mp-roster-list');
+  const mpEnvRole = document.getElementById('mp-env-role');
+  const pauseEnvSub = document.getElementById('pause-env-sub');
+  const envButtons = document.querySelectorAll('[data-env]');
   const btnMpDrive = document.getElementById('btn-mp-drive');
   const btnMpLeave = document.getElementById('btn-mp-leave');
 
@@ -250,10 +247,6 @@ export function createHUD(callbacks) {
   let updateModalOpen = false;
   let updateInstalling = false;
   let wheelModalOpen = false;
-  let pinModalOpen = false;
-  let pinDigits = '';
-  let pinBusy = false;
-  let pinTimer = null;
   let cachedGyroEnabled = false;
   let cachedGamepadConnected = false;
   let cachedGamepadIsWheel = false;
@@ -344,6 +337,39 @@ export function createHUD(callbacks) {
       if (id && onSelectCar) onSelectCar(id);
     });
   }
+  const submitCheatInput = () => {
+    if (!cheatCodeInput || !onSubmitCheatCode) return;
+    const raw = cheatCodeInput.value || '';
+    const ok = onSubmitCheatCode(raw);
+    if (ok) {
+      cheatCodeInput.value = '';
+      cheatCodeInput.blur();
+    }
+  };
+  if (btnCheatApply) {
+    btnCheatApply.addEventListener('click', () => {
+      btnCheatApply.blur();
+      submitCheatInput();
+    });
+  }
+  if (cheatCodeInput) {
+    cheatCodeInput.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        submitCheatInput();
+      }
+    });
+  }
+  for (let i = 0; i < envButtons.length; i++) {
+    const btn = envButtons[i];
+    btn.addEventListener('click', () => {
+      btn.blur();
+      if (btn.disabled) return;
+      const env = btn.getAttribute('data-env');
+      const scope = btn.getAttribute('data-env-scope') || 'session';
+      if (env && onSelectEnvironment) onSelectEnvironment(env, scope);
+    });
+  }
   blurAfterClick(btnGyro, onToggleGyro);
   blurAfterClick(btnWheel, onOpenWheelModal);
   blurAfterClick(btnMute, onToggleMute);
@@ -399,132 +425,6 @@ export function createHUD(callbacks) {
       if (onResetWheelConfig) onResetWheelConfig();
     });
   }
-
-  // ---- 4-Digit PIN Modal Logic ----
-  function renderPinSlots(stateClass = '') {
-    for (let i = 0; i < pinSlots.length; i++) {
-      const slot = pinSlots[i];
-      const ch = pinDigits[i] || '';
-      slot.textContent = ch;
-      slot.classList.toggle('filled', Boolean(ch) && !stateClass);
-      slot.classList.toggle('error', stateClass === 'error');
-      slot.classList.toggle('success', stateClass === 'success');
-    }
-  }
-
-  function clearPinFeedback() {
-    if (pinFeedbackEl) {
-      pinFeedbackEl.textContent = '';
-      pinFeedbackEl.classList.remove('error', 'success');
-    }
-    if (pinSlotsWrap) pinSlotsWrap.classList.remove('shake');
-  }
-
-  function handlePinDigit(digit) {
-    if (!pinModalOpen || pinBusy || pinDigits.length >= 4) return;
-    clearPinFeedback();
-    pinDigits += digit;
-    renderPinSlots();
-
-    if (pinDigits.length === 4) {
-      pinBusy = true;
-      const attempt = pinDigits;
-      if (pinTimer) clearTimeout(pinTimer);
-      pinTimer = setTimeout(() => {
-        const ok = onSubmitPinCode ? Boolean(onSubmitPinCode(attempt)) : false;
-        if (ok) {
-          renderPinSlots('success');
-          if (pinFeedbackEl) {
-            pinFeedbackEl.textContent = 'ACCESS GRANTED — ELANTRA MD UNLOCKED!';
-            pinFeedbackEl.classList.remove('error');
-            pinFeedbackEl.classList.add('success');
-          }
-          pinTimer = setTimeout(() => {
-            pinBusy = false;
-            setPinModalOpen(false);
-          }, 420);
-        } else {
-          renderPinSlots('error');
-          if (pinSlotsWrap) {
-            pinSlotsWrap.classList.remove('shake');
-            void pinSlotsWrap.offsetWidth;
-            pinSlotsWrap.classList.add('shake');
-          }
-          if (pinFeedbackEl) {
-            pinFeedbackEl.textContent = 'INVALID CODE — TRY AGAIN';
-            pinFeedbackEl.classList.remove('success');
-            pinFeedbackEl.classList.add('error');
-          }
-          pinTimer = setTimeout(() => {
-            pinDigits = '';
-            pinBusy = false;
-            renderPinSlots();
-          }, 520);
-        }
-      }, 90);
-    }
-  }
-
-  function handlePinBackspace() {
-    if (!pinModalOpen || pinBusy || pinDigits.length === 0) return;
-    clearPinFeedback();
-    pinDigits = pinDigits.slice(0, -1);
-    renderPinSlots();
-  }
-
-  function handlePinClear() {
-    if (!pinModalOpen || pinBusy) return;
-    clearPinFeedback();
-    pinDigits = '';
-    renderPinSlots();
-  }
-
-  for (let i = 0; i < pinKeyButtons.length; i++) {
-    const btn = pinKeyButtons[i];
-    btn.addEventListener('click', () => {
-      const digit = btn.getAttribute('data-pin-key');
-      if (digit) handlePinDigit(digit);
-    });
-  }
-
-  for (let i = 0; i < pinActionButtons.length; i++) {
-    const btn = pinActionButtons[i];
-    btn.addEventListener('click', () => {
-      const act = btn.getAttribute('data-pin-action');
-      if (act === 'clear') handlePinClear();
-      else if (act === 'back') handlePinBackspace();
-    });
-  }
-
-  if (btnPinCancel) {
-    btnPinCancel.addEventListener('click', () => {
-      if (onClosePinModal) onClosePinModal();
-      else setPinModalOpen(false);
-    });
-  }
-
-  if (overlayPin) {
-    overlayPin.addEventListener('click', (e) => {
-      if (e.target === overlayPin) {
-        if (onClosePinModal) onClosePinModal();
-        else setPinModalOpen(false);
-      }
-    });
-  }
-
-  window.addEventListener('keydown', (e) => {
-    if (!pinModalOpen) return;
-    if (e.key >= '0' && e.key <= '9') {
-      e.preventDefault();
-      handlePinDigit(e.key);
-    } else if (e.code === 'Backspace') {
-      e.preventDefault();
-      handlePinBackspace();
-    } else if (e.code === 'Delete') {
-      e.preventDefault();
-      handlePinClear();
-    }
-  });
 
   function syncSteerModeChip() {
     if (!startSteerModeEl) return;
@@ -707,7 +607,17 @@ export function createHUD(callbacks) {
 
         const carEl = document.createElement('span');
         carEl.className = 'mp-roster-car';
-        carEl.textContent = String(p.carId || 'gt3rs').toUpperCase();
+        const carLabels = {
+          ateca: 'ATECA',
+          r34: 'GT-R R34',
+          m8: 'BMW M8',
+          m4gt3: 'M4 GT3',
+          supra: 'SUPRA MK4',
+          r8: 'AUDI R8',
+          amggt: 'AMG GT BS',
+          m4csl: 'M4 CSL',
+        };
+        carEl.textContent = carLabels[p.carId] || String(p.carId || 'ateca').toUpperCase();
         row.appendChild(carEl);
 
         mpRosterList.appendChild(row);
@@ -880,38 +790,90 @@ export function createHUD(callbacks) {
     return wheelModalOpen;
   }
 
-  function setPinModalOpen(open) {
-    pinModalOpen = Boolean(open);
-    if (pinTimer) {
-      clearTimeout(pinTimer);
-      pinTimer = null;
-    }
-    pinDigits = '';
-    pinBusy = false;
-    clearPinFeedback();
-    renderPinSlots();
-    if (overlayPin) {
-      overlayPin.classList.toggle('visible', pinModalOpen);
-      overlayPin.setAttribute('aria-hidden', String(!pinModalOpen));
+  const UNLOCKED_CAR_SPECS = {
+    ateca: '2.0L TSI TURBO • 7-DSG • 256 KM/H',
+    r34: 'RB26DETT TWIN-TURBO • 6-MT • 326 KM/H',
+    m8: '4.4L TWIN-TURBO V8 • 8-AT • 360 KM/H',
+    m4gt3: 'P58 RACE I6 • 6-SEQ XTRAC • 396 KM/H',
+    supra: '2JZ-GTE SINGLE TURBO • 6-MT • 425 KM/H',
+    r8: '5.2L FSI V10 • 7-DCT • 460 KM/H',
+    amggt: '4.0L FLAT-PLANE TT V8 • 7-DCT • 475 KM/H',
+    m4csl: 'SECRET HYPER-SPEC S58 • 8-AT • 500 KM/H',
+  };
+
+  function setCarUnlocks(bestScore, presets, cheats = {}) {
+    const scoreVal = Math.floor(bestScore || 0);
+    for (let i = 0; i < carCards.length; i++) {
+      const card = carCards[i];
+      const id = card.getAttribute('data-car');
+      const preset = presets && presets[id];
+      const isSecret = Boolean(preset && preset.secretCheat);
+      const req = preset ? preset.unlockScore || 0 : 0;
+      const unlocked = isSecret ? Boolean(cheats[id]) : scoreVal >= req;
+      card.classList.toggle('locked', !unlocked);
+
+      const lockTag = card.querySelector(`[data-lock-tag="${id}"]`);
+      if (lockTag) {
+        lockTag.classList.toggle('hidden', unlocked);
+      }
+      const specEl = card.querySelector(`[data-car-spec="${id}"]`);
+      if (specEl) {
+        if (unlocked) {
+          specEl.textContent = UNLOCKED_CAR_SPECS[id] || '';
+        } else if (isSecret) {
+          specEl.textContent = 'CHEAT CODE REQUIRED • 500 KM/H';
+        } else {
+          specEl.textContent = `UNLOCK AT ${req.toLocaleString()} SCORE`;
+        }
+      }
     }
   }
 
-  function isPinModalOpen() {
-    return pinModalOpen;
+  function setGarageFeedback(message, isSuccess = false) {
+    if (garageFeedbackEl) {
+      garageFeedbackEl.textContent = message || '';
+      garageFeedbackEl.classList.toggle('success', Boolean(isSuccess));
+    }
   }
 
-  function setElantraUnlocked(unlocked) {
-    if (elantraCard) {
-      elantraCard.classList.toggle('locked', !unlocked);
+  function pushCrashFeed(info) {
+    if (!crashFeedEl || !info || !info.name) return;
+    const item = document.createElement('div');
+    item.className = 'mp-crash-item';
+    if (info.color) {
+      item.style.borderLeftColor = info.color;
     }
-    if (elantraLockTag) {
-      elantraLockTag.classList.toggle('hidden', Boolean(unlocked));
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'mp-crash-name';
+    nameSpan.textContent = String(info.name).toUpperCase();
+    if (info.color) nameSpan.style.color = info.color;
+
+    const verbSpan = document.createElement('span');
+    verbSpan.className = 'mp-crash-verb';
+    verbSpan.textContent = 'CRASHED!';
+
+    item.appendChild(nameSpan);
+    item.appendChild(verbSpan);
+    crashFeedEl.appendChild(item);
+
+    // Keep at most 4 stacked crash alerts in the top-left feed
+    while (crashFeedEl.children.length > 4) {
+      crashFeedEl.removeChild(crashFeedEl.firstChild);
     }
-    if (elantraCardSpec) {
-      elantraCardSpec.textContent = unlocked
-        ? 'BUILT TURBO • 6-DCT • 400 KM/H'
-        : '4-DIGIT CODE REQUIRED • 400 KM/H';
-    }
+
+    setTimeout(() => {
+      item.classList.add('fading');
+      setTimeout(() => {
+        if (item.parentNode === crashFeedEl) {
+          crashFeedEl.removeChild(item);
+        }
+      }, 360);
+    }, 4800);
+  }
+
+  function clearCrashFeed() {
+    if (crashFeedEl) crashFeedEl.innerHTML = '';
   }
 
   function setGamepadDisplay(info) {
@@ -1024,23 +986,52 @@ export function createHUD(callbacks) {
     if (startBestEl) startBestEl.textContent = text;
   }
 
+  function setEnvironmentDisplay(envMode, opts = {}) {
+    const active = envMode === 'day' || envMode === 'rain' ? envMode : 'night';
+    const lockedByHost = Boolean(opts.lockedByHost);
+    const isOnlineHost = Boolean(opts.isOnlineHost);
+
+    for (let i = 0; i < envButtons.length; i++) {
+      const btn = envButtons[i];
+      const scope = btn.getAttribute('data-env-scope') || 'session';
+      const isSelected = btn.getAttribute('data-env') === active;
+      btn.classList.toggle('active', isSelected);
+      btn.setAttribute('aria-pressed', String(isSelected));
+      btn.disabled = scope === 'session' && lockedByHost;
+    }
+
+    if (mpEnvRole) {
+      mpEnvRole.textContent = lockedByHost ? 'SET BY HOST' : 'HOST CONTROLS';
+      mpEnvRole.classList.toggle('locked', lockedByHost);
+    }
+    if (pauseEnvSub) {
+      if (lockedByHost) {
+        pauseEnvSub.textContent = `Controlled by room host (${active.toUpperCase()})`;
+      } else if (isOnlineHost) {
+        pauseEnvSub.textContent = 'Host controls room weather for all players';
+      } else {
+        pauseEnvSub.textContent = 'Choose Night, Day, or Rain highway';
+      }
+    }
+  }
+
   function setCarDisplay(preset) {
     if (!preset) return;
-    const isSVJ = preset.id === 'svj';
-    const isM3 = preset.id === 'm3gtr';
-    const isElantra = preset.id === 'elantra';
+    const carClasses = ['ateca', 'r34', 'm8', 'm4gt3', 'supra', 'r8', 'amggt', 'm4csl'];
     if (carState) carState.textContent = preset.shortName;
     if (btnCar) {
-      btnCar.classList.toggle('car-svj-pill', isSVJ);
-      btnCar.classList.toggle('car-m3-pill', isM3);
-      btnCar.classList.toggle('car-elantra-pill', isElantra);
+      for (let i = 0; i < carClasses.length; i++) {
+        const c = carClasses[i];
+        btnCar.classList.toggle(`car-${c}-pill`, preset.id === c);
+      }
     }
     if (startBrandBadge) startBrandBadge.textContent = preset.badge;
     if (tachBadgeEl) {
       tachBadgeEl.textContent = preset.tachBadge;
-      tachBadgeEl.classList.toggle('svj-accent', isSVJ);
-      tachBadgeEl.classList.toggle('m3-accent', isM3);
-      tachBadgeEl.classList.toggle('elantra-accent', isElantra);
+      for (let i = 0; i < carClasses.length; i++) {
+        const c = carClasses[i];
+        tachBadgeEl.classList.toggle(`${c}-accent`, preset.id === c);
+      }
     }
     if (gearLabelEl) gearLabelEl.textContent = preset.transLabel;
     if (pdkLabel) pdkLabel.textContent = preset.transLabel;
@@ -1155,13 +1146,22 @@ export function createHUD(callbacks) {
     const label = tier === 3 ? 'REDLINE!' : tier === 2 ? 'RAZOR CLOSE' : 'NEAR MISS';
     const bonusStr = tcsOffBonus ? ' [RAW]' : '';
     nearMissEl.textContent = `${label}${bonusStr} +${Math.round(points)} (x${combo})`;
-    nearMissEl.classList.remove('tier-max', 'tier-high', 'show');
+    nearMissEl.classList.remove('tier-max', 'tier-high', 'tier-unlock', 'show');
     if (tier === 3) nearMissEl.classList.add('tier-max');
     else if (tier === 2) nearMissEl.classList.add('tier-high');
     nearMissEl.classList.add('show');
     toastTimer = 1.45;
 
     triggerFlash('nearmiss', 0.14);
+  }
+
+  function triggerUnlockToast(carName) {
+    if (!nearMissEl) return;
+    nearMissEl.textContent = `CAR UNLOCKED: ${String(carName || '').toUpperCase()}!`;
+    nearMissEl.classList.remove('tier-max', 'tier-high', 'tier-unlock', 'show');
+    nearMissEl.classList.add('tier-unlock', 'show');
+    toastTimer = 3.2;
+    triggerFlash('nearmiss', 0.24);
   }
 
   function triggerFlash(type, duration) {
@@ -1290,14 +1290,16 @@ export function createHUD(callbacks) {
     setFullscreenDisplay,
     setWheelModalOpen,
     isWheelModalOpen,
-    setPinModalOpen,
-    isPinModalOpen,
-    setElantraUnlocked,
+    setCarUnlocks,
+    setGarageFeedback,
+    pushCrashFeed,
+    clearCrashFeed,
     setGamepadDisplay,
     syncWheelConfigUI,
     updateWheelMonitor,
     setBestScore,
     setCarDisplay,
+    setEnvironmentDisplay,
     setBeamDisplay,
     setTCSDisplay,
     setPDKDisplay,
@@ -1306,6 +1308,7 @@ export function createHUD(callbacks) {
     setMuteDisplay,
     setVolumeDisplay,
     triggerNearMissToast,
+    triggerUnlockToast,
     triggerFlash,
     update,
   };
