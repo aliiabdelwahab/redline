@@ -1555,8 +1555,8 @@ body {
 }
 
 .swatch-m4csl {
-  background: linear-gradient(180deg, #ffe26a 0%, #ff1e3c 44%, #3c424e 76%, #14171f 100%);
-  box-shadow: 0 0 12px rgba(255, 214, 56, 0.72);
+  background: linear-gradient(180deg, #ff1a32 0%, #9e0c1a 46%, #1f222a 76%, #0c0e13 100%);
+  box-shadow: 0 0 12px rgba(255, 26, 50, 0.78);
 }
 
 .car-card-body {

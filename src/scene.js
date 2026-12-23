@@ -2071,7 +2071,7 @@ export function createScene(canvas, options = {}) {
     supra: { width: 1.91, height: 1.13, length: 4.52, paintHex: 0xee4c20, driverEye: [-0.36, 0.90, 0.22] },
     r8: { width: 2.02, height: 1.22, length: 4.39, paintHex: 0x2f6b3c, driverEye: [-0.36, 0.96, 0.16] },
     amggt: { width: 2.06, height: 1.36, length: 4.58, paintHex: 0xe86a18, driverEye: [-0.36, 1.11, 0.42] },
-    m4csl: { width: 1.98, height: 1.43, length: 4.56, paintHex: 0x3a404a, driverEye: [-0.36, 1.09, 0.08] },
+    m4csl: { width: 2.07, height: 1.35, length: 4.80, paintHex: 0xb8101c, driverEye: [-0.366, 1.04, 0.14] },
   };
   const ALL_CAR_IDS = Object.keys(CAR_PLACEHOLDER_SPECS);
   const cars = {};
@@ -2711,8 +2711,16 @@ export function createScene(canvas, options = {}) {
       playerCar.headlightMat.color.setHex(subPulse ? 0xffffff : 0x8adfff);
       if (hlMats) {
         for (let i = 0; i < hlMats.length; i++) {
-          hlMats[i].emissiveIntensity = subPulse ? 5.8 : 1.5;
-          hlMats[i].emissive.setHex(leftFlash ? 0xffffff : 0x7ce6ff);
+          const isRedDrl = hlMats[i].userData?.isRedDrl;
+          const isRedSoft = hlMats[i].userData?.isRedDrlSoft;
+          hlMats[i].emissiveIntensity = isRedDrl
+            ? (subPulse ? (isRedSoft ? 3.4 : 6.2) : (isRedSoft ? 1.1 : 2.0))
+            : (subPulse ? 5.8 : 1.5);
+          hlMats[i].emissive.setHex(
+            isRedDrl
+              ? (leftFlash ? 0xff1c2e : 0xff5a68)
+              : (leftFlash ? 0xffffff : 0x7ce6ff)
+          );
         }
       }
     } else if (effectiveMode === 'HIGH') {
@@ -2733,8 +2741,10 @@ export function createScene(canvas, options = {}) {
       playerCar.headlightMat.color.setHex(0xffffff);
       if (hlMats) {
         for (let i = 0; i < hlMats.length; i++) {
-          hlMats[i].emissiveIntensity = 5.0;
-          hlMats[i].emissive.setHex(0xf4fbff);
+          const isRedDrl = hlMats[i].userData?.isRedDrl;
+          const isRedSoft = hlMats[i].userData?.isRedDrlSoft;
+          hlMats[i].emissiveIntensity = isRedDrl ? (isRedSoft ? 3.2 : 5.6) : 5.0;
+          hlMats[i].emissive.setHex(isRedDrl ? 0xff1e30 : 0xf4fbff);
         }
       }
     } else {
@@ -2756,8 +2766,14 @@ export function createScene(canvas, options = {}) {
       playerCar.headlightMat.color.setHex(0xeaf8ff);
       if (hlMats) {
         for (let i = 0; i < hlMats.length; i++) {
-          hlMats[i].emissiveIntensity = isDay ? 0.95 : 2.2;
-          hlMats[i].emissive.setHex(hlMats[i].userData?.isYellowDrl ? 0xffcc22 : 0xdcf3ff);
+          const isRedDrl = hlMats[i].userData?.isRedDrl;
+          const isRedSoft = hlMats[i].userData?.isRedDrlSoft;
+          hlMats[i].emissiveIntensity = isRedDrl
+            ? (isDay ? (isRedSoft ? 1.0 : 1.8) : (isRedSoft ? 1.85 : 3.2))
+            : (isDay ? 0.95 : 2.2);
+          hlMats[i].emissive.setHex(
+            isRedDrl ? 0xff1224 : hlMats[i].userData?.isYellowDrl ? 0xffcc22 : 0xdcf3ff
+          );
         }
       }
     }

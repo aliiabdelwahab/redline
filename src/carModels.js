@@ -208,29 +208,30 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
   }),
   m4csl: Object.freeze({
     url: './assets/models/m4csl.glb',
-    targetLength: 4.78,
-    maxWidth: 1.98,
+    targetLength: 4.80,
+    maxWidth: 2.08,
     skipAutoFlip: true,
     extraYaw: Math.PI,
-    paintMatch: /^M4xNME_Paint$|^M4xNME_Paint2/i,
+    paintMatch: /^Carboncolor$|^EXT_CARPAINT$/i,
     preservePaintTexture: true,
-    headlightMatch: /M4xNME_runningY|M4xNME_highbeam|M4xNME_Lights/i,
-    taillightMatch: /M4xNME_taillight_top|M4xNME_LS8|M4xNME_brake\.002/i,
-    brakeLightMatch: /M4xNME_brake\.002|M4xNME_taillight_top|M4xNME_LS8/i,
-    glassMatch: /^M4xNME_GlassClear$/i,
-    carbonMatch: /M4xNME_Carbon1/i,
-    tireMatch: /Scene_-_Root\.002/i,
-    wheelNodeMatch: /M4xNME_wheels_enkeif|Scene_-_Root\.002/i,
-    steerWheelMatch: /M4xNME_steer_stitch/i,
+    headlightMatch: /^EXT_HL_DRL_FRONT_NM$|^EXT_HL_DRL_GLASS_LESS_TRANSPARENT$/i,
+    headlightGlowHex: 0xff2238,
+    taillightMatch: /^EXT_TL_EMISSIVE_AO$/i,
+    brakeLightMatch: /^EXT_TL_EMISSIVE_AO$/i,
+    glassMatch: /^EXT_GLASS$|^INT_GLASS$/i,
+    carbonMatch: /^Carbonblack$|^INT_SW_CARBON_AO$/i,
+    tireMatch: /^Material_96_27$/i,
+    wheelNodeMatch: /WHEEL_[LR][FR]/i,
+    steerWheelMatch: /STEER_HR/i,
     steerTilt: 0.34,
-    driverEye: [-0.36, 1.09, 0.08],
-    headlightPos: [0.64, 0.66, -2.02],
-    taillightPos: [0.64, 0.84, 2.08],
-    exhaustOffsets: [-0.32, 0.32],
-    exhaustY: 0.32,
-    exhaustZ: 2.20,
+    driverEye: [-0.366, 1.04, 0.14],
+    headlightPos: [0.68, 0.59, -2.06],
+    taillightPos: [0.66, 0.81, 2.18],
+    exhaustOffsets: [-0.34, 0.34],
+    exhaustY: 0.28,
+    exhaustZ: 2.34,
     flameStyle: 'm4csl',
-    shadowScale: [2.42, 5.26],
+    shadowScale: [2.46, 5.34],
   }),
 });
 
@@ -728,13 +729,15 @@ function enhanceCarMaterials(container, config, options = {}) {
         return lightMat;
       }
 
-      // 2. Headlights (crisp HDR cool-white beam glow on front headlamps, plus authentic yellow CSL DRLs!)
+      // 2. Headlights (crisp HDR cool-white beam glow on front headlamps, plus yellow/red custom DRLs!)
       if (role === 'head') {
         const isYellowDrl = /runningY/i.test(mName);
+        const isRedDrl = /EXT_HL_DRL_FRONT_NM|EXT_HL_DRL_GLASS_LESS_TRANSPARENT/i.test(mName);
+        const isRedDrlSoft = /LESS_TRANSPARENT/i.test(mName);
         const hlMat = toPhysicalMaterial(mat, {
-          color: new THREE.Color(isYellowDrl ? 0xffe45c : 0xf4fbff),
-          emissive: new THREE.Color(isYellowDrl ? 0xffcc22 : 0xdcf3ff),
-          emissiveIntensity: isYellowDrl ? 2.6 : (isPlayer ? 2.0 : 1.7),
+          color: new THREE.Color(isRedDrl ? 0xff1c2e : isYellowDrl ? 0xffe45c : 0xf4fbff),
+          emissive: new THREE.Color(isRedDrl ? 0xff1224 : isYellowDrl ? 0xffcc22 : 0xdcf3ff),
+          emissiveIntensity: isRedDrl ? (isRedDrlSoft ? 1.85 : 3.2) : isYellowDrl ? 2.6 : (isPlayer ? 2.0 : 1.7),
           roughness: 0.08,
           metalness: 0.15,
           clearcoat: 1.0,
@@ -744,6 +747,8 @@ function enhanceCarMaterials(container, config, options = {}) {
         });
         hlMat.userData.redlineRole = role;
         hlMat.userData.isYellowDrl = isYellowDrl;
+        hlMat.userData.isRedDrl = isRedDrl;
+        hlMat.userData.isRedDrlSoft = isRedDrlSoft;
         headlightMats.push(hlMat);
         upgradedCache.set(cacheKey, hlMat);
         return hlMat;
@@ -1176,7 +1181,7 @@ function rigPlayerWheels(container, config) {
     if (!info) continue;
     const { center, size, box } = info;
 
-    const isWheelFragment = /Wheel1A|3DWheel|w3DWheel|TC-III|EXT_Wheel_Lip|tciiicenter|rim\.001|EXT_RIM|EXT_TYRE|M_Rim_Main|M_Tire_Max|M_RimBadge|M4xNME_wheels_enkeif|Scene_-_Root\.002|rims|spoke/i.test(full);
+    const isWheelFragment = /Wheel1A|3DWheel|w3DWheel|TC-III|EXT_Wheel_Lip|tciiicenter|rim\.001|EXT_RIM|EXT_TYRE|M_Rim_Main|M_Tire_Max|M_RimBadge|M4xNME_wheels_enkeif|Scene_-_Root\.002|WHEEL_[LR][FR]|rims|spoke/i.test(full);
     // Single-wheel or fragmented wheel sub-part bounding check
     const isSingleWheel =
       size.x < 0.78 &&
@@ -1264,7 +1269,7 @@ function rigSteeringWheel(container, config) {
     if (!obj.isMesh || !obj.visible) return;
     let nameChain = obj.name || '';
     let p = obj.parent;
-    for (let d = 0; d < 2 && p && p !== container; d++) {
+    for (let d = 0; d < 4 && p && p !== container; d++) {
       nameChain += ` ${p.name || ''}`;
       p = p.parent;
     }
@@ -1341,7 +1346,7 @@ function buildPlayerRigShell(config, glowTexWarm, glowTexRed) {
   const [hlX, hlY, hlZ] = config.headlightPos;
   const hlSpriteMat = new THREE.SpriteMaterial({
     map: glowTexWarm,
-    color: 0xe6f8ff,
+    color: config.headlightGlowHex || 0xe6f8ff,
     transparent: true,
     opacity: 0.62,
     blending: THREE.AdditiveBlending,
@@ -1703,7 +1708,7 @@ export async function loadRemoteCarRig(carId, glowTexWarm, glowTexRed) {
   const [hlX, hlY, hlZ] = config.headlightPos;
   const hlSpriteMat = new THREE.SpriteMaterial({
     map: glowTexWarm,
-    color: 0xe6f8ff,
+    color: config.headlightGlowHex || 0xe6f8ff,
     transparent: true,
     opacity: 0.62,
     blending: THREE.AdditiveBlending,
