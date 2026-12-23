@@ -2333,7 +2333,19 @@ export function createScene(canvas, options = {}) {
     }
   }
 
-  function update(dt, physicsState, flashHeld = false) {
+  function wrapLoopZ(z, loop, maxFwdZ, rearView) {
+    if (rearView) {
+      const minRearZ = -maxFwdZ;
+      while (z < minRearZ) z += loop;
+      while (z >= minRearZ + loop) z -= loop;
+      return z;
+    }
+    while (z > maxFwdZ) z -= loop;
+    while (z <= maxFwdZ - loop) z += loop;
+    return z;
+  }
+
+  function update(dt, physicsState, flashHeld = false, rearViewActive = false) {
     const dist = physicsState.distance;
     const speed = Math.abs(physicsState.speed);
     strobeClock += dt;
@@ -2355,13 +2367,22 @@ export function createScene(canvas, options = {}) {
     barrierTex.offset.x = barrierOffsetX;
     barrierTexRight.offset.x = -barrierOffsetX;
 
+    // Shift road, ground & barriers by exact integer texture-repeat multiples when looking behind (Rear POV)
+    // so the highway extends seamlessly into the horizon behind you with zero seams or extra draw calls!
+    const roadCenterZ = rearViewActive ? -130 + 12 * metersPerRepeat : -130;
+    roadMesh.position.z = roadCenterZ;
+    leftBarrier.position.z = rearViewActive ? -130 + 27 * barrierMetersPerRepeat : -130;
+    leftRail.position.z = leftBarrier.position.z;
+    groundMesh.position.z = rearViewActive ? -140 + 6 * groundMetersPerRepeat : -140;
+    skyDome.position.z = rearViewActive ? 40 : -40;
+
     // 1b. Update Staging Area position & split right guardrail around the physical merge opening (W = 48..165m)
-    stagingGroup.visible = dist < 440;
+    stagingGroup.visible = dist < 480;
     if (stagingGroup.visible) {
       stagingGroup.position.z = dist;
     }
-    const visWMin = dist - 40;
-    const visWMax = dist + 300;
+    const visWMin = rearViewActive ? dist - 300 : dist - 40;
+    const visWMax = rearViewActive ? dist + 45 : dist + 300;
     const preEnd = Math.min(visWMax, STAGING_OPEN_W);
     if (preEnd > visWMin + 0.2) {
       const len = preEnd - visWMin;
@@ -2395,7 +2416,7 @@ export function createScene(canvas, options = {}) {
     const postOffset = posMod(dist, POST_SPACING);
     for (let i = 0; i < POST_COUNT; i++) {
       const rawZ = 34 - i * POST_SPACING + postOffset;
-      const z = rawZ > 36 ? rawZ - POST_LOOP : rawZ;
+      const z = wrapLoopZ(rawZ, POST_LOOP, 36, rearViewActive);
       const worldW = dist - z;
 
       // Left post + red reflector
@@ -2424,7 +2445,7 @@ export function createScene(canvas, options = {}) {
     const studOffset = posMod(dist, STUD_SPACING);
     for (let i = 0; i < STUD_COUNT; i++) {
       const rawZ = 24 - i * STUD_SPACING + studOffset;
-      const z = rawZ > 26 ? rawZ - STUD_LOOP : rawZ;
+      const z = wrapLoopZ(rawZ, STUD_LOOP, 26, rearViewActive);
       _instMatrix.makeTranslation(-5.55, 0.018, z);
       studWhiteInst.setMatrixAt(i * 2, _instMatrix);
       _instMatrix.makeTranslation(5.55, 0.018, z);
@@ -2440,8 +2461,7 @@ export function createScene(canvas, options = {}) {
     // 3. Scroll GPU-instanced streetlights + volumetric haze cones + leapfrog dynamic overhead PointLights!
     const lightOffset = posMod(dist, LIGHT_SPACING);
     for (let i = 0; i < LIGHT_COUNT; i++) {
-      let z = 32 - i * LIGHT_SPACING + lightOffset;
-      if (z > 36) z -= LIGHT_LOOP;
+      const z = wrapLoopZ(32 - i * LIGHT_SPACING + lightOffset, LIGHT_LOOP, 36, rearViewActive);
       const worldW = dist - z;
 
       for (let s = 0; s < 2; s++) {
@@ -2484,9 +2504,15 @@ export function createScene(canvas, options = {}) {
     lampHaloGeo.attributes.position.needsUpdate = true;
 
     const nearLightZ = -18 + lightOffset;
-    dynamicLightA.position.set(physicsState.x * 0.45, 8.6, nearLightZ);
-    dynamicLightB.position.set(physicsState.x * 0.45, 8.6, nearLightZ - LIGHT_SPACING);
-    dynamicLightC.position.set(physicsState.x * 0.45, 8.6, nearLightZ + LIGHT_SPACING);
+    if (rearViewActive) {
+      dynamicLightA.position.set(physicsState.x * 0.45, 8.6, nearLightZ);
+      dynamicLightB.position.set(physicsState.x * 0.45, 8.6, nearLightZ + LIGHT_SPACING);
+      dynamicLightC.position.set(physicsState.x * 0.45, 8.6, nearLightZ + LIGHT_SPACING * 2);
+    } else {
+      dynamicLightA.position.set(physicsState.x * 0.45, 8.6, nearLightZ);
+      dynamicLightB.position.set(physicsState.x * 0.45, 8.6, nearLightZ - LIGHT_SPACING);
+      dynamicLightC.position.set(physicsState.x * 0.45, 8.6, nearLightZ + LIGHT_SPACING);
+    }
 
     // Keep tight real-time shadow frustum centered cleanly on the player car
     if (envMode === 'day') {
@@ -2500,8 +2526,7 @@ export function createScene(canvas, options = {}) {
     // 4. Scroll overhead highway gantries (skip gantry overlapping Staging Area exit at W=46)
     const gantryOffset = posMod(dist, GANTRY_LOOP);
     for (let i = 0; i < GANTRY_COUNT; i++) {
-      let z = -60 - i * GANTRY_SPACING + gantryOffset;
-      if (z > 32) z -= GANTRY_LOOP;
+      const z = wrapLoopZ(-60 - i * GANTRY_SPACING + gantryOffset, GANTRY_LOOP, 32, rearViewActive);
       const worldW = dist - z;
       gantries[i].visible = !(worldW > STAGING_BACK_W - 6 && worldW < STAGING_MERGE_END_W + 6);
       gantries[i].position.z = z;
@@ -2512,10 +2537,9 @@ export function createScene(canvas, options = {}) {
     const updateTowerInst = (list, instMesh) => {
       for (let i = 0; i < list.length; i++) {
         const t = list[i];
-        let z = t.baseZ;
+        let z = rearViewActive ? -t.baseZ : t.baseZ;
         if (!t.isHorizon) {
-          z = t.baseZ + cityShift;
-          if (z > 42) z -= CITY_LOOP;
+          z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
         }
         // Main shaft
         _instMatrix.compose(
@@ -2549,10 +2573,9 @@ export function createScene(canvas, options = {}) {
 
     for (let i = 0; i < spireSpecs.length; i++) {
       const t = spireSpecs[i];
-      let z = t.baseZ;
+      let z = rearViewActive ? -t.baseZ : t.baseZ;
       if (!t.isHorizon) {
-        z = t.baseZ + cityShift;
-        if (z > 42) z -= CITY_LOOP;
+        z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
       }
       const topY = t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 1.2;
       const spireH = 12 + (i % 4) * 4;
@@ -2576,10 +2599,9 @@ export function createScene(canvas, options = {}) {
     if (crownAccentInst.visible) {
       for (let i = 0; i < crownAccentSpecs.length; i++) {
         const t = crownAccentSpecs[i];
-        let z = t.baseZ;
+        let z = rearViewActive ? -t.baseZ : t.baseZ;
         if (!t.isHorizon) {
-          z = t.baseZ + cityShift;
-          if (z > 42) z -= CITY_LOOP;
+          z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
         }
         const ch = Math.max(6, t.h * 0.18);
         const topY = t.h + ch - 1.5;
@@ -2599,6 +2621,8 @@ export function createScene(canvas, options = {}) {
       const forwardDz = Math.max(4, physicsState.speed) * dt;
       const streakZ = 0.25 + Math.min(2.6, speed * 0.028);
       const streakY = 1.05;
+      const rainMaxZ = rearViewActive ? 76 : 12;
+      const rainMinZ = rainMaxZ - RAIN_SPAN_Z;
       for (let i = 0; i < RAIN_COUNT; i++) {
         const si = i * 4;
         let rx = rainState[si];
@@ -2608,12 +2632,12 @@ export function createScene(canvas, options = {}) {
         if (ry < 0) {
           ry += RAIN_SPAN_Y;
           rx = px + (Math.random() - 0.5) * RAIN_SPAN_X;
-          rz = -Math.random() * RAIN_SPAN_Z + 12;
+          rz = rainMinZ + Math.random() * RAIN_SPAN_Z;
         }
-        if (rz > 12) {
+        if (rz > rainMaxZ) {
           rz -= RAIN_SPAN_Z;
           rx = px + (Math.random() - 0.5) * RAIN_SPAN_X;
-        } else if (rz < 12 - RAIN_SPAN_Z) {
+        } else if (rz < rainMinZ) {
           rz += RAIN_SPAN_Z;
         }
         if (rx - px > RAIN_SPAN_X * 0.5) rx -= RAIN_SPAN_X;
@@ -2848,12 +2872,16 @@ export function createScene(canvas, options = {}) {
     streakMat.opacity = streakAlpha;
     if (streakAlpha > 0.01) {
       const dz = speed * 1.35 * dt;
+      const sMaxZ = rearViewActive ? 64 : 8;
+      const sMinZ = sMaxZ - 72;
       for (let i = 0; i < STREAK_COUNT; i++) {
         const s = streaks[i];
         s.visible = true;
         s.position.z += dz;
-        if (s.position.z > 8) {
+        if (s.position.z > sMaxZ) {
           s.position.z -= 72;
+        } else if (s.position.z < sMinZ) {
+          s.position.z += 72;
         }
       }
     } else {
@@ -2864,7 +2892,7 @@ export function createScene(canvas, options = {}) {
 
     // 6. Camera modes & dynamic speed FOV (strictly using pre-allocated vectors)
     const mode = CAMERA_MODES[cameraModeIdx];
-    const isDriverPov = mode === 'DRIVER';
+    const isDriverPov = mode === 'DRIVER' && !rearViewActive;
     syncPlayerGlassForCamera(playerCar, isDriverPov);
 
     const desiredNear = isDriverPov ? 0.06 : 0.15;
@@ -2879,7 +2907,42 @@ export function createScene(canvas, options = {}) {
     const shakeX = (Math.random() - 0.5) * 2 * shakeAmp;
     const shakeY = (Math.random() - 0.5) * 2 * shakeAmp * 0.7;
 
-    if (mode === 'CHASE') {
+    if (rearViewActive) {
+      // Rear POV (Hold V): crisp look-behind view tailored to your active camera mode to see friends & traffic behind you!
+      if (mode === 'CHASE') {
+        playerCar.root.visible = true;
+        camCurrentX += (physicsState.x * 0.88 - camCurrentX) * Math.min(1, 10 * dt);
+        _camPos.set(camCurrentX + shakeX, 2.42 - speedRatio * 0.1 + shakeY, -(6.15 + speedRatio * 0.5));
+        _camLook.set(physicsState.x * 0.96, 0.92, 26);
+        const targetFov = 64 + speedRatio * 20;
+        camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
+      } else if (mode === 'DRIVER') {
+        // Unobstructed rear-mirror / rear-deck look-behind POV
+        playerCar.root.visible = true;
+        camCurrentX = physicsState.x;
+        const deckY = playerCar.dims ? Math.max(1.24, playerCar.dims.y * 0.96) : 1.32;
+        _camPos.set(physicsState.x + shakeX * 0.3, deckY + shakeY * 0.3, 1.38);
+        _camLook.set(physicsState.x + physicsState.yawVisual * 10, deckY - 0.32, 34);
+        const targetFov = 70 + speedRatio * 14;
+        camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
+      } else if (mode === 'HOOD') {
+        playerCar.root.visible = true;
+        camCurrentX = physicsState.x;
+        const hoodY = playerCar.dims ? Math.max(1.32, playerCar.dims.y * 1.0) : 1.38;
+        _camPos.set(physicsState.x + shakeX * 0.4, hoodY + shakeY * 0.4, 0.95);
+        _camLook.set(physicsState.x + physicsState.yawVisual * 12, hoodY - 0.38, 34);
+        const targetFov = 70 + speedRatio * 18;
+        camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
+      } else {
+        // Rear BUMPER look-back
+        playerCar.root.visible = false;
+        camCurrentX = physicsState.x;
+        _camPos.set(physicsState.x + shakeX * 0.4, 0.68 + shakeY * 0.4, 2.25);
+        _camLook.set(physicsState.x + physicsState.yawVisual * 12, 0.62, 36);
+        const targetFov = 72 + speedRatio * 18;
+        camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
+      }
+    } else if (mode === 'CHASE') {
       playerCar.root.visible = true;
       camCurrentX += (physicsState.x * 0.88 - camCurrentX) * Math.min(1, 9.5 * dt);
       _camPos.set(camCurrentX + shakeX, 2.58 - speedRatio * 0.14 + shakeY, 6.2 + speedRatio * 0.55);
@@ -2930,8 +2993,9 @@ export function createScene(canvas, options = {}) {
     camera.position.copy(_camPos);
     camera.lookAt(_camLook);
 
-    // Subtle banking roll into aggressive weaves (gentler inside cockpit so horizon feels natural)
-    const targetBank = isDriverPov ? physicsState.roll * 0.42 : -physicsState.vx * 0.0045;
+    // Subtle banking roll into aggressive weaves (gentler inside cockpit; mirrored properly in Rear POV)
+    const baseBank = isDriverPov ? physicsState.roll * 0.42 : -physicsState.vx * 0.0045;
+    const targetBank = rearViewActive ? -baseBank : baseBank;
     camCurrentRoll += (targetBank - camCurrentRoll) * Math.min(1, 8 * dt);
     camera.rotation.z += camCurrentRoll;
     camera.updateProjectionMatrix();

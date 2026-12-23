@@ -99,7 +99,6 @@ export function createInput(callbacks) {
   const {
     onFirstGesture,
     onCycleCamera,
-    onCycleCar,
     onCycleBeams,
     onToggleTCS,
     onTogglePDK,
@@ -118,6 +117,7 @@ export function createInput(callbacks) {
     handbrake: 0,
     steer: 0,
     flashHeld: false,
+    rearViewHeld: false,
     steerTouchActive: false,
     gyroEnabled: false,
     gamepadConnected: false,
@@ -143,6 +143,7 @@ export function createInput(callbacks) {
     left: false,
     right: false,
     flash: false,
+    rearView: false,
     lastSteerDir: 0, // -1 left, 1 right — makes rapid A/D counter-steering feel instant
   };
 
@@ -941,13 +942,13 @@ export function createInput(callbacks) {
       keys.handbrake = true;
     } else if (code === 'KeyF') {
       keys.flash = true;
+    } else if (code === 'KeyV') {
+      keys.rearView = true;
     } else if (!e.repeat) {
       if (code === 'KeyC' && onCycleCamera) {
         onCycleCamera();
       } else if (code === 'KeyL' && onCycleBeams) {
         onCycleBeams();
-      } else if (code === 'KeyV' && onCycleCar) {
-        onCycleCar();
       } else if (code === 'KeyT' && onToggleTCS) {
         onToggleTCS();
       } else if (code === 'KeyP' && onTogglePDK) {
@@ -985,6 +986,8 @@ export function createInput(callbacks) {
       keys.handbrake = false;
     } else if (code === 'KeyF') {
       keys.flash = false;
+    } else if (code === 'KeyV') {
+      keys.rearView = false;
     }
 
     syncPedals();
@@ -1002,8 +1005,10 @@ export function createInput(callbacks) {
     keys.left = false;
     keys.right = false;
     keys.flash = false;
+    keys.rearView = false;
     keys.lastSteerDir = 0;
     controls.flashHeld = false;
+    controls.rearViewHeld = false;
     prevBtnState.fill(0);
     if (gasEl) gasEl.classList.remove('pressed');
     if (brakeEl) brakeEl.classList.remove('pressed');
@@ -1021,6 +1026,7 @@ export function createInput(callbacks) {
     pollGamepads();
     syncPedals();
     controls.flashHeld = keys.flash;
+    controls.rearViewHeld = keys.rearView;
 
     if (gyroEnabled) {
       gyroFilteredSteer += (gyroRawSteer - gyroFilteredSteer) * Math.min(1, 14 * dt);

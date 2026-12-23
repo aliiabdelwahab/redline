@@ -13,10 +13,10 @@ import {
   getFeatheredShadowTexture,
 } from './carModels.js';
 
-const POOL_SIZE = 20;
+const POOL_SIZE = 28;
 const SPAWN_Z_MIN = -265;
 const SPAWN_Z_MAX = -315;
-const DESPAWN_Z_BEHIND = 34;
+const DESPAWN_Z_BEHIND = 160;
 const DESPAWN_Z_AHEAD = -345;
 
 // Realistic 5-lane highway cruising speeds (m/s): left lanes faster, right lanes slower
@@ -490,7 +490,7 @@ export function createTraffic(threeScene) {
 
     // Dynamic spawn pacing: scales up smoothly as speed & run duration grow (balanced for 5 lanes)
     const difficulty = Math.min(1, elapsedDriving / 90);
-    const activeCount = countActive();
+    const activeCount = countActiveAhead();
     const targetActive = isPlaying ? Math.round(10 + difficulty * 7) : 8;
 
     spawnCooldown -= dt;
@@ -706,10 +706,10 @@ export function createTraffic(threeScene) {
     return stepResult;
   }
 
-  function countActive() {
+  function countActiveAhead() {
     let n = 0;
     for (let i = 0; i < POOL_SIZE; i++) {
-      if (pool[i].active) n++;
+      if (pool[i].active && pool[i].zRel < 26) n++;
     }
     return n;
   }

@@ -376,6 +376,8 @@ function init() {
     traffic.clearSharedTraffic();
     remoteCars.clear();
     hud.clearCrashFeed();
+    hud.clearFriendDistances();
+    hud.setRearViewDisplay(false);
     applyEnvironmentUI(soloEnvMode);
     physics.resetForMenu();
     traffic.reset(true);
@@ -497,6 +499,7 @@ function init() {
     traffic.clearSharedTraffic();
     remoteCars.clear();
     hud.clearCrashFeed();
+    hud.clearFriendDistances();
     applyEnvironmentUI(soloEnvMode);
     hud.setMultiplayerModalState(false);
     if (mode === 'playing' || mode === 'paused' || mode === 'crashed') {
@@ -536,6 +539,7 @@ function init() {
       traffic.clearSharedTraffic();
       remoteCars.clear();
       hud.clearCrashFeed();
+      hud.clearFriendDistances();
       applyEnvironmentUI(soloEnvMode);
       hud.setMultiplayerFeedback(
         typeof reason === 'string' && reason ? reason : 'Disconnected from multiplayer room.',
@@ -801,7 +805,6 @@ function init() {
   const input = createInput({
     onFirstGesture: handleFirstGesture,
     onCycleCamera: () => { if (mode !== 'paused' && !hud.isMultiplayerModalOpen()) handleCycleCamera(); },
-    onCycleCar: () => { if (mode !== 'paused' && !hud.isMultiplayerModalOpen()) handleCycleCar(); },
     onCycleBeams: () => { if (mode !== 'paused' && !hud.isMultiplayerModalOpen()) handleCycleBeams(); },
     onToggleTCS: () => { if (mode !== 'paused' && !hud.isMultiplayerModalOpen()) handleToggleTCS(); },
     onTogglePDK: () => { if (mode !== 'paused' && !hud.isMultiplayerModalOpen()) handleTogglePDK(); },
@@ -945,12 +948,16 @@ function init() {
     const isMenu = mode === 'menu';
 
     if (isPaused) {
+      hud.setRearViewDisplay(false);
       if (wheelModalOpen) {
         const controls = input.update(dt);
         hud.updateWheelMonitor(controls);
       }
       if (multiplayer.isConnected()) {
-        remoteCars.update(dt, physics.state, multiplayer.getRemotePlayersMap(), multiplayer.getSessionId());
+        const remoteMap = multiplayer.getRemotePlayersMap();
+        const selfId = multiplayer.getSessionId();
+        remoteCars.update(dt, physics.state, remoteMap, selfId, false);
+        hud.updateFriendDistances(physics.state.distance, remoteMap, selfId, now);
       }
       sceneMgr.renderCurrent();
       return;
@@ -1071,21 +1078,31 @@ function init() {
       }
     }
 
+    const rearViewActive = isPlaying && controls.rearViewHeld;
+
     // 3b. Sync multiplayer state at 20 Hz & smoothly interpolate ghosted remote cars at 60-144 FPS
     if (multiplayer.isConnected()) {
+      const remoteMap = multiplayer.getRemotePlayersMap();
+      const selfId = multiplayer.getSessionId();
       if (isPlaying || mode === 'crashed') {
         multiplayer.sendState(pState, now);
       }
-      remoteCars.update(dt, pState, multiplayer.getRemotePlayersMap(), multiplayer.getSessionId());
+      remoteCars.update(dt, pState, remoteMap, selfId, rearViewActive);
+      if (!isMenu) {
+        hud.updateFriendDistances(pState.distance, remoteMap, selfId, now);
+      }
+    } else if (!isMenu) {
+      hud.clearFriendDistances();
     }
 
     // 4. Update procedural audio
     audio.update(pState, isPlaying);
 
-    // 5. Render 3D night highway scene (including LOW / HIGH / STROBE & F flash-to-pass)
-    sceneMgr.update(dt, pState, controls.flashHeld);
+    // 5. Render 3D night highway scene (including LOW / HIGH / STROBE, F flash-to-pass & Hold V Rear POV)
+    sceneMgr.update(dt, pState, controls.flashHeld, rearViewActive);
 
     // 6. Update cached HUD telemetry
+    hud.setRearViewDisplay(rearViewActive);
     if (!isMenu) {
       hud.update(dt, pState, score, bestScore, tRes.combo, tRes.comboRatio);
     }

@@ -342,7 +342,7 @@ export function createRemoteCars(threeScene, options = {}) {
     }
   }
 
-  function update(dt, localPhysicsState, remotePlayersMap, selfSessionId) {
+  function update(dt, localPhysicsState, remotePlayersMap, selfSessionId, rearViewActive = false) {
     if (!remotePlayersMap || !selfSessionId) {
       if (entities.size > 0) clear();
       return;
@@ -410,22 +410,28 @@ export function createRemoteCars(threeScene, options = {}) {
       entity.displayBrake += (snap.brake - entity.displayBrake) * dampXY;
 
       // Relative Z in local highway space (ahead = -Z, behind = +Z)
-      // Keep friend nameplates ALWAYS visible ahead (even beyond fog / 380m horizon!) while culling behind camera (+16m)
+      // Forward view: show friends ahead (even beyond fog / 380m horizon!) and cull behind camera (+16m).
+      // Rear POV (V): show friends behind (even beyond fog / 380m horizon!) and cull ahead of rear camera (-16m).
       const relZ = localDist - entity.displayZ;
-      if (relZ >= 16) {
+      if (rearViewActive) {
+        if (relZ <= -16) {
+          entity.root.visible = false;
+          return;
+        }
+      } else if (relZ >= 16) {
         entity.root.visible = false;
         return;
       }
 
       entity.root.visible = true;
-      const carInMeshRange = relZ > -380;
-      const clampedZ = carInMeshRange ? relZ : -370;
+      const carInMeshRange = rearViewActive ? relZ < 380 : relZ > -380;
+      const clampedZ = carInMeshRange ? relZ : rearViewActive ? 370 : -370;
       entity.root.position.set(entity.displayX, 0, clampedZ);
       entity.root.rotation.y = entity.displayYaw;
 
-      // Distance-scaled nameplate stays crisp & legible whether next to you or far down the highway!
+      // Distance-scaled nameplate stays crisp & legible whether ahead or chasing behind in Rear POV!
       const dx = entity.displayX - localX;
-      const distToCam = Math.hypot(dx, clampedZ - 6);
+      const distToCam = Math.hypot(dx, rearViewActive ? clampedZ + 6 : clampedZ - 6);
       const npScale = Math.max(1.0, Math.min(8.5, 0.72 + distToCam * 0.032));
       entity.nameplate.visible = true;
       entity.nameplate.position.set(0, 2.05 + Math.min(4.8, distToCam * 0.015), 0);

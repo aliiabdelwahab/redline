@@ -83,6 +83,11 @@
         <div id="hud-crash-feed" class="mp-crash-feed" aria-live="polite"></div>
       </div>
 
+      <div id="hud-center-cluster" class="hud-center-cluster">
+        <div id="hud-friend-dist" class="friend-dist-bar hidden" aria-label="Distance to Friends"></div>
+        <div id="hud-rear-badge" class="rear-view-badge hidden" aria-hidden="true">&#9664; REAR POV &#9654;</div>
+      </div>
+
       <div class="utility-cluster">
         <button id="btn-tcs" class="hud-pill active" type="button" aria-pressed="true" title="Traction Control (T)">
           <span class="pill-dot" id="tcs-dot"></span>
@@ -344,7 +349,7 @@
 
       <div class="controls-legend">
         <span class="legend-mobile"><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS &bull; Top BEAMS / CAR</span>
-        <span class="legend-desktop"><b>PC &amp; Wheel:</b> W/&uarr; Gas &bull; S/&darr; Brake/Rev &bull; A/D Steer &bull; Space H-Brake &bull; C Cam (Chase/Driver/Hood/Bumper) &bull; T TCS &bull; L/F Beams &bull; E/Q Shift &bull; V Car &bull; Esc Pause &bull; F11 Fullscreen</span>
+        <span class="legend-desktop"><b>PC &amp; Wheel:</b> W/&uarr; Gas &bull; S/&darr; Brake/Rev &bull; A/D Steer &bull; Space H-Brake &bull; C Cam (Chase/Driver/Hood/Bumper) &bull; Hold V Rear POV &bull; T TCS &bull; L/F Beams &bull; E/Q Shift &bull; Esc Pause &bull; F11 Fullscreen</span>
       </div>
     </div>
   </section>
@@ -396,7 +401,7 @@
       <h2 class="pause-title">PAUSED</h2>
 
       <div class="pause-drive-grid" aria-label="Vehicle and Camera Controls">
-        <button id="btn-car" class="hud-pill pause-ctrl-pill" type="button" title="Switch Car (V)">
+        <button id="btn-car" class="hud-pill pause-ctrl-pill" type="button" title="Switch Car">
           <span class="pill-label">CAR</span>
           <span id="car-state" class="pill-state">ATECA</span>
         </button>
@@ -476,7 +481,7 @@
 
       <div class="controls-legend pause-legend">
         <span><b>W / &uarr;</b> Gas &bull; <b>S / &darr;</b> Brake / Reverse &bull; <b>A / D / &larr; / &rarr;</b> Steer &bull; <b>Space</b> Handbrake</span>
-        <span><b>T</b> TCS &bull; <b>C</b> Camera &bull; <b>L / F</b> Beams &bull; <b>P / E / Q</b> Shift &bull; <b>V</b> Car &bull; <b>Esc</b> Resume &bull; <b>F11</b> Fullscreen</span>
+        <span><b>T</b> TCS &bull; <b>C</b> Camera &bull; <b>V</b> Rear POV &bull; <b>L / F</b> Beams &bull; <b>P / E / Q</b> Shift &bull; <b>Esc</b> Resume &bull; <b>F11</b> Fullscreen</span>
       </div>
     </div>
   </section>

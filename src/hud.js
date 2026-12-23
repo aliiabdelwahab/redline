@@ -67,6 +67,8 @@ export function createHUD(callbacks) {
   const comboBar = document.getElementById('hud-combo-bar');
   const nearMissEl = document.getElementById('hud-nearmiss');
   const crashFeedEl = document.getElementById('hud-crash-feed');
+  const friendDistEl = document.getElementById('hud-friend-dist');
+  const rearBadgeEl = document.getElementById('hud-rear-badge');
 
   const speedEl = document.getElementById('hud-speed');
   const gearEl = document.getElementById('hud-gear');
@@ -238,6 +240,41 @@ export function createHUD(callbacks) {
   let lastRpmDisplay = -1;
   let lastSteerPct = -999;
   let lastComboBarPct = -1;
+  let lastRearViewActive = false;
+  let lastFriendUpdateMs = 0;
+  let lastFriendCount = -1;
+
+  // Pre-allocated pooled friend-distance chips (max 7 friends in an 8-player room, zero per-frame DOM allocations)
+  const MAX_FRIEND_CHIPS = 7;
+  const friendChips = [];
+  const friendScratch = [];
+  if (friendDistEl) {
+    for (let i = 0; i < MAX_FRIEND_CHIPS; i++) {
+      const chip = document.createElement('div');
+      chip.className = 'friend-dist-chip hidden';
+      const dot = document.createElement('span');
+      dot.className = 'friend-dist-dot';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'friend-dist-name';
+      const valEl = document.createElement('span');
+      valEl.className = 'friend-dist-val tabular';
+      chip.appendChild(dot);
+      chip.appendChild(nameEl);
+      chip.appendChild(valEl);
+      friendDistEl.appendChild(chip);
+      friendChips.push({
+        el: chip,
+        dot,
+        nameEl,
+        valEl,
+        visible: false,
+        lastColor: '',
+        lastName: '',
+        lastVal: '',
+        lastDir: '',
+      });
+    }
+  }
 
   let toastTimer = 0;
   let flashTimer = 0;
@@ -876,6 +913,125 @@ export function createHUD(callbacks) {
     if (crashFeedEl) crashFeedEl.innerHTML = '';
   }
 
+  function clearFriendDistances() {
+    if (lastFriendCount === 0) return;
+    lastFriendCount = 0;
+    lastFriendUpdateMs = 0;
+    if (friendDistEl) friendDistEl.classList.add('hidden');
+    for (let i = 0; i < friendChips.length; i++) {
+      const c = friendChips[i];
+      if (c.visible) {
+        c.visible = false;
+        c.el.classList.add('hidden');
+      }
+    }
+  }
+
+  function updateFriendDistances(localDist, remotePlayersMap, selfSessionId, nowMs) {
+    if (!friendDistEl || friendChips.length === 0) return;
+    if (!remotePlayersMap || !selfSessionId || remotePlayersMap.size <= 1) {
+      if (lastFriendCount !== 0) clearFriendDistances();
+      return;
+    }
+
+    const remoteCount = remotePlayersMap.size - 1;
+    if (remoteCount === lastFriendCount && nowMs - lastFriendUpdateMs < 65) {
+      return;
+    }
+    lastFriendUpdateMs = nowMs;
+    lastFriendCount = remoteCount;
+
+    friendScratch.length = 0;
+    remotePlayersMap.forEach((p, sid) => {
+      if (sid === selfSessionId) return;
+      const ageSec = Math.min(0.25, Math.max(0, (nowMs - (p.receivedAt || nowMs)) * 0.001));
+      const estZ = (Number(p.z) || 0) + (Number(p.speed) || 0) * ageSec;
+      const delta = estZ - localDist; // positive = friend is ahead, negative = friend is behind
+      friendScratch.push({
+        name: p.name || 'RACER',
+        color: p.color || '#38e8ff',
+        delta,
+        absDelta: Math.abs(delta),
+      });
+    });
+
+    if (friendScratch.length === 0) {
+      clearFriendDistances();
+      return;
+    }
+
+    // Closest friend first for instant spatial awareness
+    friendScratch.sort((a, b) => a.absDelta - b.absDelta);
+    friendDistEl.classList.remove('hidden');
+
+    const count = Math.min(friendScratch.length, friendChips.length);
+    for (let i = 0; i < friendChips.length; i++) {
+      const chip = friendChips[i];
+      if (i >= count) {
+        if (chip.visible) {
+          chip.visible = false;
+          chip.el.classList.add('hidden');
+        }
+        continue;
+      }
+
+      const f = friendScratch[i];
+      if (!chip.visible) {
+        chip.visible = true;
+        chip.el.classList.remove('hidden');
+      }
+      if (chip.lastColor !== f.color) {
+        chip.lastColor = f.color;
+        chip.dot.style.background = f.color;
+        chip.dot.style.boxShadow = `0 0 8px ${f.color}`;
+      }
+      if (chip.lastName !== f.name) {
+        chip.lastName = f.name;
+        chip.nameEl.textContent = f.name;
+      }
+
+      const absM = f.absDelta;
+      const distStr =
+        absM >= 10000
+          ? `${(absM / 1000).toFixed(1)} KM`
+          : absM >= 1000
+            ? `${(absM / 1000).toFixed(2)} KM`
+            : `${Math.round(absM)}M`;
+      let valText;
+      let dirClass;
+      if (absM < 4) {
+        valText = absM < 1 ? '\u25C6 EVEN' : `\u25C6 ${Math.round(absM)}M`;
+        dirClass = 'is-even';
+      } else if (f.delta > 0) {
+        valText = `\u25B2 ${distStr}`;
+        dirClass = 'is-ahead';
+      } else {
+        valText = `\u25BC ${distStr}`;
+        dirClass = 'is-behind';
+      }
+
+      if (chip.lastVal !== valText) {
+        chip.lastVal = valText;
+        chip.valEl.textContent = valText;
+      }
+      if (chip.lastDir !== dirClass) {
+        if (chip.lastDir) chip.valEl.classList.remove(chip.lastDir);
+        chip.valEl.classList.add(dirClass);
+        chip.lastDir = dirClass;
+      }
+    }
+  }
+
+  function setRearViewDisplay(active) {
+    const isOn = Boolean(active);
+    if (isOn === lastRearViewActive) return;
+    lastRearViewActive = isOn;
+    if (rearBadgeEl) {
+      rearBadgeEl.classList.toggle('hidden', !isOn);
+      rearBadgeEl.setAttribute('aria-hidden', String(!isOn));
+    }
+  }
+
   function setGamepadDisplay(info) {
     cachedGamepadConnected = Boolean(info && info.connected);
     cachedGamepadIsWheel = Boolean(info && info.isWheel);
@@ -1294,6 +1450,9 @@ export function createHUD(callbacks) {
     setGarageFeedback,
     pushCrashFeed,
     clearCrashFeed,
+    updateFriendDistances,
+    clearFriendDistances,
+    setRearViewDisplay,
     setGamepadDisplay,
     syncWheelConfigUI,
     updateWheelMonitor,
