@@ -978,8 +978,9 @@ function init() {
     const pState = physics.update(dt, controls, isMenu);
 
     // 3. Step multi-lane traffic & near-miss scoring (yield when high beams / strobe active)
+    const rearViewActive = isPlaying && controls.rearViewHeld;
     const beamsActive = controls.flashHeld || sceneMgr.getBeamMode() !== 'LOW';
-    const tRes = traffic.update(dt, pState, isPlaying, beamsActive);
+    const tRes = traffic.update(dt, pState, isPlaying, beamsActive, rearViewActive);
 
     if (isPlaying) {
       // Tighter high-speed flow score above 145 km/h (gentler combo scaling, +15% bonus with TCS OFF)
@@ -1077,8 +1078,6 @@ function init() {
         }
       }
     }
-
-    const rearViewActive = isPlaying && controls.rearViewHeld;
 
     // 3b. Sync multiplayer state at 20 Hz & smoothly interpolate ghosted remote cars at 60-144 FPS
     if (multiplayer.isConnected()) {

@@ -245,6 +245,7 @@ export function createHUD(callbacks) {
 
   // Cached values to prevent redundant DOM writes
   let lastSpeed = -1;
+  let lastVigStep = -1;
   let lastGear = -1;
   let lastScore = -1;
   let lastBest = -1;
@@ -1397,8 +1398,11 @@ export function createHUD(callbacks) {
       lastSpeed = spd;
       if (speedEl) speedEl.textContent = String(spd);
       if (fxVignette) {
-        const vig = 0.55 + Math.min(0.4, Math.max(0, (spd - 130) / 360));
-        fxVignette.style.opacity = vig.toFixed(2);
+        const vigStep = Math.round((0.55 + Math.min(0.4, Math.max(0, (spd - 130) / 360))) * 20);
+        if (vigStep !== lastVigStep) {
+          lastVigStep = vigStep;
+          fxVignette.style.opacity = (vigStep * 0.05).toFixed(2);
+        }
       }
     }
 

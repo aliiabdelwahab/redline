@@ -20,8 +20,34 @@ import { PERF } from './perf.js';
 
 const SEG_COUNT = PERF.ribbonSegments;
 const SEG_LEN = PERF.ribbonSegLen;
+const SPINE_N = SEG_COUNT + 1;
 const STAGING_OPEN_W = 48;
 const STAGING_MERGE_END_W = 165;
+
+// Shared per-frame curved road spine cache (evaluated ONCE per frame instead of 1,600+ times across 8 ribbons!)
+const spineX = new Float32Array(SPINE_N);
+const spineY = new Float32Array(SPINE_N);
+const spineZ = new Float32Array(SPINE_N);
+const spineCosH = new Float32Array(SPINE_N);
+const spineSinH = new Float32Array(SPINE_N);
+const spineSinP = new Float32Array(SPINE_N);
+const spineCosP = new Float32Array(SPINE_N);
+const spineWorldS = new Float32Array(SPINE_N);
+
+function updateSharedSpine(dist, dsStart) {
+  for (let i = 0; i < SPINE_N; i++) {
+    const ds = dsStart + i * SEG_LEN;
+    projectHighwayPoint(0, 0, ds, _pA);
+    spineX[i] = _pA.x;
+    spineY[i] = _pA.y;
+    spineZ[i] = _pA.z;
+    spineCosH[i] = Math.cos(_pA.heading);
+    spineSinH[i] = Math.sin(_pA.heading);
+    spineSinP[i] = Math.sin(_pA.pitch);
+    spineCosP[i] = Math.cos(_pA.pitch);
+    spineWorldS[i] = dist + ds;
+  }
+}
 
 const _pA = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 const _pB = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
@@ -54,6 +80,21 @@ function nearestCircuitDelta(playerS, csTarget, minWorldS = 0) {
     }
   }
   return bestDs;
+}
+
+// Fast O(1) lap-aware overlap test: does [dist + visMin, dist + visMax] intersect [spanStart, spanEnd] mod CIRCUIT_LENGTH?
+function circuitSpanOverlaps(dist, visMin, visMax, spanStart, spanEnd, minWorldS = 0) {
+  const wMax = dist + visMax;
+  if (wMax < minWorldS) return false;
+  const a = Math.max(dist + visMin, minWorldS);
+  const lapMin = Math.floor(a / CIRCUIT_LENGTH);
+  const lapMax = Math.floor(wMax / CIRCUIT_LENGTH);
+  for (let lap = lapMin; lap <= lapMax; lap++) {
+    const lo = lap * CIRCUIT_LENGTH + spanStart;
+    const hi = lap * CIRCUIT_LENGTH + spanEnd;
+    if (wMax >= lo && a <= hi) return true;
+  }
+  return false;
 }
 
 // ============================================================================
@@ -368,30 +409,30 @@ function createCurvedRoadRibbon(roadMat) {
 
   const TILE_METERS = 21.25;
 
-  function update(dist, dsStart) {
+  function update() {
     for (let i = 0; i <= SEG_COUNT; i++) {
-      const ds = dsStart + i * SEG_LEN;
-      const worldS = dist + ds;
+      const cx = spineX[i];
+      const cy = spineY[i];
+      const cz = spineZ[i];
+      const cosH = spineCosH[i];
+      const sinH = spineSinH[i];
+      const sinP = spineSinP[i];
+      const cosP = spineCosP[i];
+      const dx = ROAD_HALF_WIDTH * cosH;
+      const dz = ROAD_HALF_WIDTH * sinH;
 
-      projectHighwayPoint(-ROAD_HALF_WIDTH, 0, ds, _pA);
-      projectHighwayPoint(ROAD_HALF_WIDTH, 0, ds, _pB);
-
-      const sinH = Math.sin(_pA.heading);
-      const cosH = Math.cos(_pA.heading);
-      const sinP = Math.sin(_pA.pitch);
-      const cosP = Math.cos(_pA.pitch);
       const nx = -sinH * sinP;
       const ny = cosP;
       const nz = cosH * sinP;
 
       const v0 = i * 2;
       const v1 = v0 + 1;
-      positions[v0 * 3] = _pA.x;
-      positions[v0 * 3 + 1] = _pA.y;
-      positions[v0 * 3 + 2] = _pA.z;
-      positions[v1 * 3] = _pB.x;
-      positions[v1 * 3 + 1] = _pB.y;
-      positions[v1 * 3 + 2] = _pB.z;
+      positions[v0 * 3] = cx - dx;
+      positions[v0 * 3 + 1] = cy;
+      positions[v0 * 3 + 2] = cz - dz;
+      positions[v1 * 3] = cx + dx;
+      positions[v1 * 3 + 1] = cy;
+      positions[v1 * 3 + 2] = cz + dz;
 
       normals[v0 * 3] = nx;
       normals[v0 * 3 + 1] = ny;
@@ -400,7 +441,7 @@ function createCurvedRoadRibbon(roadMat) {
       normals[v1 * 3 + 1] = ny;
       normals[v1 * 3 + 2] = nz;
 
-      const vCoord = worldS / TILE_METERS;
+      const vCoord = spineWorldS[i] / TILE_METERS;
       uvs[v0 * 2] = 0;
       uvs[v0 * 2 + 1] = vCoord;
       uvs[v1 * 2] = 1;
@@ -492,11 +533,12 @@ function createCurvedBarrierRibbon(material, uInner, uOuter, yBottom, yTop, isRi
     uvs[vIdx * 2 + 1] = v;
   }
 
-  function update(dist, dsStart) {
+  function update() {
+    const nSign = isRightSide ? -1 : 1;
     for (let i = 0; i < SEG_COUNT; i++) {
-      const ds0 = dsStart + i * SEG_LEN;
-      const ds1 = ds0 + SEG_LEN;
-      const wMid = dist + ds0 + SEG_LEN * 0.5;
+      const w0 = spineWorldS[i];
+      const w1 = spineWorldS[i + 1];
+      const wMid = (w0 + w1) * 0.5;
       const base = i * vertsPerSeg;
 
       // Cleanly cut out the right-side barrier across the Lap-1 Staging Area merge opening!
@@ -508,31 +550,33 @@ function createCurvedBarrierRibbon(material, uInner, uOuter, yBottom, yTop, isRi
         continue;
       }
 
-      projectHighwayPoint(uInner, 0, ds0, p0In);
-      projectHighwayPoint(uInner, 0, ds1, p1In);
-      projectHighwayPoint(uOuter, 0, ds0, p0Out);
-      projectHighwayPoint(uOuter, 0, ds1, p1Out);
+      const cx0 = spineX[i], cy0 = spineY[i], cz0 = spineZ[i], c0 = spineCosH[i], s0 = spineSinH[i];
+      const cx1 = spineX[i + 1], cy1 = spineY[i + 1], cz1 = spineZ[i + 1], c1 = spineCosH[i + 1], s1 = spineSinH[i + 1];
 
-      const nSign = isRightSide ? -1 : 1;
-      const nx0 = nSign * Math.cos(p0In.heading);
-      const nz0 = nSign * Math.sin(p0In.heading);
-      const nx1 = nSign * Math.cos(p1In.heading);
-      const nz1 = nSign * Math.sin(p1In.heading);
+      const in0X = cx0 + uInner * c0, in0Z = cz0 + uInner * s0;
+      const in1X = cx1 + uInner * c1, in1Z = cz1 + uInner * s1;
+      const out0X = cx0 + uOuter * c0, out0Z = cz0 + uOuter * s0;
+      const out1X = cx1 + uOuter * c1, out1Z = cz1 + uOuter * s1;
 
-      const u0 = (dist + ds0) / 9.5;
-      const u1 = (dist + ds1) / 9.5;
+      const nx0 = nSign * c0;
+      const nz0 = nSign * s0;
+      const nx1 = nSign * c1;
+      const nz1 = nSign * s1;
+
+      const u0 = w0 / 9.5;
+      const u1 = w1 / 9.5;
 
       // Inward side face
-      writeVert(base + 0, p0In.x, p0In.y + yBottom, p0In.z, nx0, 0, nz0, u0, 0);
-      writeVert(base + 1, p0In.x, p0In.y + yTop, p0In.z, nx0, 0, nz0, u0, 1);
-      writeVert(base + 2, p1In.x, p1In.y + yBottom, p1In.z, nx1, 0, nz1, u1, 0);
-      writeVert(base + 3, p1In.x, p1In.y + yTop, p1In.z, nx1, 0, nz1, u1, 1);
+      writeVert(base + 0, in0X, cy0 + yBottom, in0Z, nx0, 0, nz0, u0, 0);
+      writeVert(base + 1, in0X, cy0 + yTop, in0Z, nx0, 0, nz0, u0, 1);
+      writeVert(base + 2, in1X, cy1 + yBottom, in1Z, nx1, 0, nz1, u1, 0);
+      writeVert(base + 3, in1X, cy1 + yTop, in1Z, nx1, 0, nz1, u1, 1);
 
       // Top face
-      writeVert(base + 4, p0In.x, p0In.y + yTop, p0In.z, 0, 1, 0, u0, 0);
-      writeVert(base + 5, p0Out.x, p0Out.y + yTop, p0Out.z, 0, 1, 0, u0, 0.35);
-      writeVert(base + 6, p1In.x, p1In.y + yTop, p1In.z, 0, 1, 0, u1, 0);
-      writeVert(base + 7, p1Out.x, p1Out.y + yTop, p1Out.z, 0, 1, 0, u1, 0.35);
+      writeVert(base + 4, in0X, cy0 + yTop, in0Z, 0, 1, 0, u0, 0);
+      writeVert(base + 5, out0X, cy0 + yTop, out0Z, 0, 1, 0, u0, 0.35);
+      writeVert(base + 6, in1X, cy1 + yTop, in1Z, 0, 1, 0, u1, 0);
+      writeVert(base + 7, out1X, cy1 + yTop, out1Z, 0, 1, 0, u1, 0.35);
     }
     posAttr.needsUpdate = true;
     normAttr.needsUpdate = true;
@@ -580,12 +624,16 @@ function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
   }
 
   const geo = new THREE.BufferGeometry();
+  for (let i = 0; i < vertCount; i++) {
+    normals[i * 3] = 0;
+    normals[i * 3 + 1] = 1;
+    normals[i * 3 + 2] = 0;
+  }
   const posAttr = new THREE.BufferAttribute(positions, 3);
   const normAttr = new THREE.BufferAttribute(normals, 3);
   const colAttr = new THREE.BufferAttribute(colors, 3);
   const uvAttr = new THREE.BufferAttribute(uvs, 2);
   posAttr.setUsage(THREE.DynamicDrawUsage);
-  normAttr.setUsage(THREE.DynamicDrawUsage);
   colAttr.setUsage(THREE.DynamicDrawUsage);
   uvAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', posAttr);
@@ -644,11 +692,10 @@ function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
     mat.metalness = mode === 'day' ? 0.18 : 0.36;
   }
 
-  function update(dist, dsStart) {
+  function update() {
     const pal = curPalette;
     for (let i = 0; i <= SEG_COUNT; i++) {
-      const ds = dsStart + i * SEG_LEN;
-      const worldS = dist + ds;
+      const worldS = spineWorldS[i];
       const cs = wrapCircuitDistance(Math.max(0, worldS));
 
       // Compute smooth zone terrain weights
@@ -671,8 +718,11 @@ function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
       // On Lap-1 Staging Area (worldS = -20..175), push right flank outside the Staging Area outer wall (u = +25.5)
       const nearU = isRightSide && worldS > -25 && worldS < 180 ? 25.5 : uNear;
 
-      projectHighwayPoint(nearU, dropY, ds, _pA);
-      projectHighwayPoint(uFar, dropY - (isRightSide ? 0.2 : 0.2), ds, _pB);
+      const cx = spineX[i];
+      const cy = spineY[i];
+      const cz = spineZ[i];
+      const cosH = spineCosH[i];
+      const sinH = spineSinH[i];
 
       // Blend RGB vertex colors smoothly across zones
       const coastCol = isRightSide ? pal.sea : pal.coastLand;
@@ -701,19 +751,12 @@ function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
 
       const v0 = i * 2;
       const v1 = v0 + 1;
-      positions[v0 * 3] = _pA.x;
-      positions[v0 * 3 + 1] = _pA.y;
-      positions[v0 * 3 + 2] = _pA.z;
-      positions[v1 * 3] = _pB.x;
-      positions[v1 * 3 + 1] = _pB.y;
-      positions[v1 * 3 + 2] = _pB.z;
-
-      normals[v0 * 3] = 0;
-      normals[v0 * 3 + 1] = 1;
-      normals[v0 * 3 + 2] = 0;
-      normals[v1 * 3] = 0;
-      normals[v1 * 3 + 1] = 1;
-      normals[v1 * 3 + 2] = 0;
+      positions[v0 * 3] = cx + nearU * cosH;
+      positions[v0 * 3 + 1] = cy + dropY;
+      positions[v0 * 3 + 2] = cz + nearU * sinH;
+      positions[v1 * 3] = cx + uFar * cosH;
+      positions[v1 * 3 + 1] = cy + dropY - 0.2;
+      positions[v1 * 3 + 2] = cz + uFar * sinH;
 
       colors[v0 * 3] = r;
       colors[v0 * 3 + 1] = g;
@@ -730,7 +773,6 @@ function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
     }
 
     posAttr.needsUpdate = true;
-    normAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
     uvAttr.needsUpdate = true;
   }
@@ -831,11 +873,15 @@ function createCurvedTunnelShell(tunnelTex) {
   const pCenter1 = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 
   function update(dist, dsStart) {
+    if (!circuitSpanOverlaps(dist, dsStart, dsStart + SEG_COUNT * SEG_LEN, TUNNEL_START, TUNNEL_END, 2000)) {
+      mesh.visible = false;
+      return;
+    }
     let anyVisible = false;
     for (let i = 0; i < SEG_COUNT; i++) {
-      const ds0 = dsStart + i * SEG_LEN;
-      const ds1 = ds0 + SEG_LEN;
-      const wMid = dist + ds0 + SEG_LEN * 0.5;
+      const w0 = spineWorldS[i];
+      const w1 = spineWorldS[i + 1];
+      const wMid = (w0 + w1) * 0.5;
       const base = i * vertsPerSeg;
 
       if (!isInsideTunnelSpan(wMid)) {
@@ -849,24 +895,19 @@ function createCurvedTunnelShell(tunnelTex) {
       }
 
       anyVisible = true;
-      projectHighwayPoint(0, 0, ds0, pCenter0);
-      projectHighwayPoint(0, 0, ds1, pCenter1);
-
-      const cos0 = Math.cos(pCenter0.heading);
-      const sin0 = Math.sin(pCenter0.heading);
-      const cos1 = Math.cos(pCenter1.heading);
-      const sin1 = Math.sin(pCenter1.heading);
-      const uTex0 = (dist + ds0) / 14;
-      const uTex1 = (dist + ds1) / 14;
+      const cx0 = spineX[i], cy0 = spineY[i], cz0 = spineZ[i], cos0 = spineCosH[i], sin0 = spineSinH[i];
+      const cx1 = spineX[i + 1], cy1 = spineY[i + 1], cz1 = spineZ[i + 1], cos1 = spineCosH[i + 1], sin1 = spineSinH[i + 1];
+      const uTex0 = w0 / 14;
+      const uTex1 = w1 / 14;
 
       for (let p = 0; p < ringPts; p++) {
         const [pu, ph, pv] = TUNNEL_PROFILE[p];
         const [nu, nh] = profN[p];
 
         const vA = base + p;
-        positions[vA * 3] = pCenter0.x + pu * cos0;
-        positions[vA * 3 + 1] = pCenter0.y + ph;
-        positions[vA * 3 + 2] = pCenter0.z + pu * sin0;
+        positions[vA * 3] = cx0 + pu * cos0;
+        positions[vA * 3 + 1] = cy0 + ph;
+        positions[vA * 3 + 2] = cz0 + pu * sin0;
         normals[vA * 3] = nu * cos0;
         normals[vA * 3 + 1] = nh;
         normals[vA * 3 + 2] = nu * sin0;
@@ -874,9 +915,9 @@ function createCurvedTunnelShell(tunnelTex) {
         uvs[vA * 2 + 1] = pv;
 
         const vB = base + ringPts + p;
-        positions[vB * 3] = pCenter1.x + pu * cos1;
-        positions[vB * 3 + 1] = pCenter1.y + ph;
-        positions[vB * 3 + 2] = pCenter1.z + pu * sin1;
+        positions[vB * 3] = cx1 + pu * cos1;
+        positions[vB * 3 + 1] = cy1 + ph;
+        positions[vB * 3 + 2] = cz1 + pu * sin1;
         normals[vB * 3] = nu * cos1;
         normals[vB * 3 + 1] = nh;
         normals[vB * 3 + 2] = nu * sin1;
@@ -1264,14 +1305,15 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
     const visMin = dsStart - 20;
     const visMax = dsStart + span + 35;
 
-    // 1. Update dynamic curved road, guardrails, flank terrains & tunnel shell
-    roadRibbon.update(dist, dsStart);
-    leftBarrier.update(dist, dsStart);
-    leftRail.update(dist, dsStart);
-    rightBarrier.update(dist, dsStart);
-    rightRail.update(dist, dsStart);
-    leftFlank.update(dist, dsStart);
-    rightFlank.update(dist, dsStart);
+    // 1. Evaluate shared road spine ONCE, then update road, barriers, flank terrain & tunnel shell!
+    updateSharedSpine(dist, dsStart);
+    roadRibbon.update();
+    leftBarrier.update();
+    leftRail.update();
+    rightBarrier.update();
+    rightRail.update();
+    leftFlank.update();
+    rightFlank.update();
     tunnelShell.update(dist, dsStart);
 
     // 2. Position Al-Azhar Tunnel Entry & Exit Portals
@@ -1300,70 +1342,96 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
     }
 
     // 3. Instanced Curved Tunnel Interior Fixtures (Dual Overhead Light Strips, Structural Ribs, Jet Fans, Exits!)
-    const firstSlotWorld = Math.floor((dist + dsStart) / TUNNEL_FIXTURE_SPACING) * TUNNEL_FIXTURE_SPACING;
-    for (let i = 0; i < TUNNEL_FIXTURE_SLOTS; i++) {
-      const worldS = firstSlotWorld + i * TUNNEL_FIXTURE_SPACING;
-      const ds = worldS - dist;
-      const cs = wrapCircuitDistance(worldS);
-      const inside = worldS >= 2000 && cs >= TUNNEL_START + 12 && cs <= TUNNEL_END - 12 && ds >= visMin && ds <= visMax;
+    if (
+      circuitSpanOverlaps(
+        dist,
+        visMin - TUNNEL_FIXTURE_SPACING,
+        visMax + TUNNEL_FIXTURE_SPACING,
+        TUNNEL_START,
+        TUNNEL_END,
+        2000
+      )
+    ) {
+      let anyTunnelFixture = false;
+      const firstSlotWorld = Math.floor((dist + dsStart) / TUNNEL_FIXTURE_SPACING) * TUNNEL_FIXTURE_SPACING;
+      for (let i = 0; i < TUNNEL_FIXTURE_SLOTS; i++) {
+        const worldS = firstSlotWorld + i * TUNNEL_FIXTURE_SPACING;
+        const ds = worldS - dist;
+        const cs = wrapCircuitDistance(worldS);
+        const inside = worldS >= 2000 && cs >= TUNNEL_START + 12 && cs <= TUNNEL_END - 12 && ds >= visMin && ds <= visMax;
 
-      if (!inside) {
-        _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+        if (!inside) {
+          _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+          tunnelLightInst.setMatrixAt(i * 2, _mat);
+          tunnelLightInst.setMatrixAt(i * 2 + 1, _mat);
+          tunnelPillarInst.setMatrixAt(i * 2, _mat);
+          tunnelPillarInst.setMatrixAt(i * 2 + 1, _mat);
+          tunnelBeamInst.setMatrixAt(i, _mat);
+          tunnelExitInst.setMatrixAt(i, _mat);
+          tunnelFanInst.setMatrixAt(i, _mat);
+          continue;
+        }
+
+        anyTunnelFixture = true;
+        projectHighwayPoint(0, 0, ds, _pA);
+        _euler.set(_pA.pitch, -_pA.heading, 0, 'YXZ');
+        _quat.setFromEuler(_euler);
+        const cosH = Math.cos(_pA.heading);
+        const sinH = Math.sin(_pA.heading);
+
+        // Left & right overhead ceiling light bars
+        _mat.compose(_pos.set(_pA.x - 4.8 * cosH, _pA.y + 7.95, _pA.z - 4.8 * sinH), _quat, _scale);
         tunnelLightInst.setMatrixAt(i * 2, _mat);
+        _mat.compose(_pos.set(_pA.x + 4.8 * cosH, _pA.y + 7.95, _pA.z + 4.8 * sinH), _quat, _scale);
         tunnelLightInst.setMatrixAt(i * 2 + 1, _mat);
+
+        // Structural side pilasters & upper arch cross-rib
+        _mat.compose(_pos.set(_pA.x - 9.9 * cosH, _pA.y + 3.8, _pA.z - 9.9 * sinH), _quat, _scale);
         tunnelPillarInst.setMatrixAt(i * 2, _mat);
+        _mat.compose(_pos.set(_pA.x + 9.9 * cosH, _pA.y + 3.8, _pA.z + 9.9 * sinH), _quat, _scale);
         tunnelPillarInst.setMatrixAt(i * 2 + 1, _mat);
+        _mat.compose(_pos.set(_pA.x, _pA.y + 8.35, _pA.z), _quat, _scale);
         tunnelBeamInst.setMatrixAt(i, _mat);
-        tunnelExitInst.setMatrixAt(i, _mat);
-        tunnelFanInst.setMatrixAt(i, _mat);
-        continue;
+
+        // Emergency green exit doors every ~110m (every 5th fixture slot)
+        const slotIndex = Math.round(worldS / TUNNEL_FIXTURE_SPACING);
+        if (slotIndex % 5 === 0) {
+          const exitSide = slotIndex % 10 === 0 ? 1 : -1;
+          _mat.compose(_pos.set(_pA.x + exitSide * 10.12 * cosH, _pA.y + 1.35, _pA.z + exitSide * 10.12 * sinH), _quat, _scale);
+          tunnelExitInst.setMatrixAt(i, _mat);
+        } else {
+          _mat.compose(_pos.set(0, -100, 0), _quat, _zeroScale);
+          tunnelExitInst.setMatrixAt(i, _mat);
+        }
+
+        // Ceiling ventilation jet fans every ~88m (every 4th fixture slot)
+        if (slotIndex % 4 === 0) {
+          _mat.compose(_pos.set(_pA.x, _pA.y + 7.65, _pA.z), _quat, _scale);
+          tunnelFanInst.setMatrixAt(i, _mat);
+        } else {
+          _mat.compose(_pos.set(0, -100, 0), _quat, _zeroScale);
+          tunnelFanInst.setMatrixAt(i, _mat);
+        }
       }
-
-      projectHighwayPoint(0, 0, ds, _pA);
-      _euler.set(_pA.pitch, -_pA.heading, 0, 'YXZ');
-      _quat.setFromEuler(_euler);
-      const cosH = Math.cos(_pA.heading);
-      const sinH = Math.sin(_pA.heading);
-
-      // Left & right overhead ceiling light bars
-      _mat.compose(_pos.set(_pA.x - 4.8 * cosH, _pA.y + 7.95, _pA.z - 4.8 * sinH), _quat, _scale);
-      tunnelLightInst.setMatrixAt(i * 2, _mat);
-      _mat.compose(_pos.set(_pA.x + 4.8 * cosH, _pA.y + 7.95, _pA.z + 4.8 * sinH), _quat, _scale);
-      tunnelLightInst.setMatrixAt(i * 2 + 1, _mat);
-
-      // Structural side pilasters & upper arch cross-rib
-      _mat.compose(_pos.set(_pA.x - 9.9 * cosH, _pA.y + 3.8, _pA.z - 9.9 * sinH), _quat, _scale);
-      tunnelPillarInst.setMatrixAt(i * 2, _mat);
-      _mat.compose(_pos.set(_pA.x + 9.9 * cosH, _pA.y + 3.8, _pA.z + 9.9 * sinH), _quat, _scale);
-      tunnelPillarInst.setMatrixAt(i * 2 + 1, _mat);
-      _mat.compose(_pos.set(_pA.x, _pA.y + 8.35, _pA.z), _quat, _scale);
-      tunnelBeamInst.setMatrixAt(i, _mat);
-
-      // Emergency green exit doors every ~110m (every 5th fixture slot)
-      const slotIndex = Math.round(worldS / TUNNEL_FIXTURE_SPACING);
-      if (slotIndex % 5 === 0) {
-        const exitSide = slotIndex % 10 === 0 ? 1 : -1;
-        _mat.compose(_pos.set(_pA.x + exitSide * 10.12 * cosH, _pA.y + 1.35, _pA.z + exitSide * 10.12 * sinH), _quat, _scale);
-        tunnelExitInst.setMatrixAt(i, _mat);
-      } else {
-        _mat.compose(_pos.set(0, -100, 0), _quat, _zeroScale);
-        tunnelExitInst.setMatrixAt(i, _mat);
+      tunnelLightInst.visible = anyTunnelFixture;
+      tunnelPillarInst.visible = anyTunnelFixture;
+      tunnelBeamInst.visible = anyTunnelFixture;
+      tunnelExitInst.visible = anyTunnelFixture;
+      tunnelFanInst.visible = anyTunnelFixture;
+      if (anyTunnelFixture) {
+        tunnelLightInst.instanceMatrix.needsUpdate = true;
+        tunnelPillarInst.instanceMatrix.needsUpdate = true;
+        tunnelBeamInst.instanceMatrix.needsUpdate = true;
+        tunnelExitInst.instanceMatrix.needsUpdate = true;
+        tunnelFanInst.instanceMatrix.needsUpdate = true;
       }
-
-      // Ceiling ventilation jet fans every ~88m (every 4th fixture slot)
-      if (slotIndex % 4 === 0) {
-        _mat.compose(_pos.set(_pA.x, _pA.y + 7.65, _pA.z), _quat, _scale);
-        tunnelFanInst.setMatrixAt(i, _mat);
-      } else {
-        _mat.compose(_pos.set(0, -100, 0), _quat, _zeroScale);
-        tunnelFanInst.setMatrixAt(i, _mat);
-      }
+    } else {
+      tunnelLightInst.visible = false;
+      tunnelPillarInst.visible = false;
+      tunnelBeamInst.visible = false;
+      tunnelExitInst.visible = false;
+      tunnelFanInst.visible = false;
     }
-    tunnelLightInst.instanceMatrix.needsUpdate = true;
-    tunnelPillarInst.instanceMatrix.needsUpdate = true;
-    tunnelBeamInst.instanceMatrix.needsUpdate = true;
-    tunnelExitInst.instanceMatrix.needsUpdate = true;
-    tunnelFanInst.instanceMatrix.needsUpdate = true;
 
     // 4. Tahya Masr Nile Bridge Cable-Stayed Pylons
     for (let i = 0; i < bridgePylons.length; i++) {
@@ -1402,69 +1470,82 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
     }
 
     // 6. Giza Desert Dunes / Mesas
-    let anyMesa = false;
-    for (let i = 0; i < MESA_SPECS.length; i++) {
-      const m = MESA_SPECS[i];
-      const ds = nearestCircuitDelta(dist, m.cs, 3200);
-      if (ds >= visMin && ds <= visMax) {
-        anyMesa = true;
-        projectHighwayPoint(m.u, m.sy * 0.44 - 0.6, ds, _pA);
-        _euler.set(0, -_pA.heading + m.yaw, 0, 'YXZ');
-        _quat.setFromEuler(_euler);
-        _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(m.sx, m.sy, m.sz));
-        mesaInst.setMatrixAt(i, _mat);
-      } else {
-        _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
-        mesaInst.setMatrixAt(i, _mat);
+    if (circuitSpanOverlaps(dist, visMin, visMax, 3930, 5360, 3200)) {
+      let anyMesa = false;
+      for (let i = 0; i < MESA_SPECS.length; i++) {
+        const m = MESA_SPECS[i];
+        const ds = nearestCircuitDelta(dist, m.cs, 3200);
+        if (ds >= visMin && ds <= visMax) {
+          anyMesa = true;
+          projectHighwayPoint(m.u, m.sy * 0.44 - 0.6, ds, _pA);
+          _euler.set(0, -_pA.heading + m.yaw, 0, 'YXZ');
+          _quat.setFromEuler(_euler);
+          _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(m.sx, m.sy, m.sz));
+          mesaInst.setMatrixAt(i, _mat);
+        } else {
+          _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+          mesaInst.setMatrixAt(i, _mat);
+        }
       }
+      mesaInst.visible = anyMesa;
+      if (anyMesa) mesaInst.instanceMatrix.needsUpdate = true;
+    } else {
+      mesaInst.visible = false;
     }
-    mesaInst.visible = anyMesa;
-    if (anyMesa) mesaInst.instanceMatrix.needsUpdate = true;
 
     // 7. Alexandria Corniche Left Limestone Cliffs
-    let anyCliff = false;
-    for (let i = 0; i < CLIFF_SPECS.length; i++) {
-      const c = CLIFF_SPECS[i];
-      const ds = nearestCircuitDelta(dist, c.cs, 4800);
-      if (ds >= visMin && ds <= visMax) {
-        anyCliff = true;
-        projectHighwayPoint(c.u, c.sy * 0.42 - 1.5, ds, _pA);
-        _euler.set(0, -_pA.heading + i * 0.6, 0, 'YXZ');
-        _quat.setFromEuler(_euler);
-        _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(c.sx, c.sy, c.sz));
-        cliffInst.setMatrixAt(i, _mat);
-      } else {
-        _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
-        cliffInst.setMatrixAt(i, _mat);
+    if (circuitSpanOverlaps(dist, visMin, visMax, 5390, 6720, 4800)) {
+      let anyCliff = false;
+      for (let i = 0; i < CLIFF_SPECS.length; i++) {
+        const c = CLIFF_SPECS[i];
+        const ds = nearestCircuitDelta(dist, c.cs, 4800);
+        if (ds >= visMin && ds <= visMax) {
+          anyCliff = true;
+          projectHighwayPoint(c.u, c.sy * 0.42 - 1.5, ds, _pA);
+          _euler.set(0, -_pA.heading + i * 0.6, 0, 'YXZ');
+          _quat.setFromEuler(_euler);
+          _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(c.sx, c.sy, c.sz));
+          cliffInst.setMatrixAt(i, _mat);
+        } else {
+          _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+          cliffInst.setMatrixAt(i, _mat);
+        }
       }
+      cliffInst.visible = anyCliff;
+      if (anyCliff) cliffInst.instanceMatrix.needsUpdate = true;
+    } else {
+      cliffInst.visible = false;
     }
-    cliffInst.visible = anyCliff;
-    if (anyCliff) cliffInst.instanceMatrix.needsUpdate = true;
 
     // 8. Giza Oasis & Alexandria Corniche Seafront Palm Trees
-    let anyPalm = false;
-    for (let i = 0; i < PALM_SPECS.length; i++) {
-      const pm = PALM_SPECS[i];
-      const ds = nearestCircuitDelta(dist, pm.cs, 3400);
-      if (ds >= visMin && ds <= visMax) {
-        anyPalm = true;
-        projectHighwayPoint(pm.u, 0, ds, _pA);
-        _quat.identity();
-        _mat.compose(_pos.set(_pA.x, _pA.y + pm.h * 0.5 - 0.3, _pA.z), _quat, _scale.set(1, pm.h, 1));
-        palmTrunkInst.setMatrixAt(i, _mat);
-        _mat.compose(_pos.set(_pA.x, _pA.y + pm.h + 0.4, _pA.z), _quat, _scale.set(1, 1, 1));
-        palmCrownInst.setMatrixAt(i, _mat);
-      } else {
-        _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
-        palmTrunkInst.setMatrixAt(i, _mat);
-        palmCrownInst.setMatrixAt(i, _mat);
+    if (circuitSpanOverlaps(dist, visMin, visMax, 3990, 6760, 3400)) {
+      let anyPalm = false;
+      for (let i = 0; i < PALM_SPECS.length; i++) {
+        const pm = PALM_SPECS[i];
+        const ds = nearestCircuitDelta(dist, pm.cs, 3400);
+        if (ds >= visMin && ds <= visMax) {
+          anyPalm = true;
+          projectHighwayPoint(pm.u, 0, ds, _pA);
+          _quat.identity();
+          _mat.compose(_pos.set(_pA.x, _pA.y + pm.h * 0.5 - 0.3, _pA.z), _quat, _scale.set(1, pm.h, 1));
+          palmTrunkInst.setMatrixAt(i, _mat);
+          _mat.compose(_pos.set(_pA.x, _pA.y + pm.h + 0.4, _pA.z), _quat, _scale.set(1, 1, 1));
+          palmCrownInst.setMatrixAt(i, _mat);
+        } else {
+          _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+          palmTrunkInst.setMatrixAt(i, _mat);
+          palmCrownInst.setMatrixAt(i, _mat);
+        }
       }
-    }
-    palmTrunkInst.visible = anyPalm;
-    palmCrownInst.visible = anyPalm;
-    if (anyPalm) {
-      palmTrunkInst.instanceMatrix.needsUpdate = true;
-      palmCrownInst.instanceMatrix.needsUpdate = true;
+      palmTrunkInst.visible = anyPalm;
+      palmCrownInst.visible = anyPalm;
+      if (anyPalm) {
+        palmTrunkInst.instanceMatrix.needsUpdate = true;
+        palmCrownInst.instanceMatrix.needsUpdate = true;
+      }
+    } else {
+      palmTrunkInst.visible = false;
+      palmCrownInst.visible = false;
     }
   }
 

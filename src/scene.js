@@ -234,14 +234,10 @@ function createAsphaltTexture(maxAnisotropy) {
   roughTex.repeat.set(1, 16);
   roughTex.anisotropy = aniso;
 
-  // Skip heavy 524k-pixel tangent-space normal map on mobile GPUs (saves startup freeze & road fragment bandwidth!)
-  if (PERF.isMobile) {
-    return { map: tex, roughnessMap: roughTex, normalMap: null };
-  }
-
-  // Procedural Tangent-Space Asphalt Normal Map (real coarse grit + 5-lane paving seams + calm mirror puddles!)
-  const nw = 512;
-  const nh = 1024;
+  // Procedural Tangent-Space Asphalt Normal Map (scaled cleanly to 256x512 on mobile, 512x1024 on PC!)
+  const nScale = PERF.normalMapScale;
+  const nw = Math.round(512 * nScale);
+  const nh = Math.round(1024 * nScale);
   const heightField = new Float32Array(nw * nh);
   const seamXs = dividersM.map((m) => Math.round(((m + ROAD_HALF_WIDTH) / roadW) * nw));
   for (let y = 0; y < nh; y++) {
@@ -268,11 +264,13 @@ function createAsphaltTexture(maxAnisotropy) {
   }
 
   // Smooth out micro-grain inside puddles so water pools reflect like glass!
+  const pScaleX = nw / w;
+  const pScaleY = nh / h;
   for (let p = 0; p < puddles.length; p++) {
-    const cx = puddles[p].px * 0.5;
-    const cy = puddles[p].py * 0.5;
-    const rx = puddles[p].rx * 0.5;
-    const ry = puddles[p].ry * 0.5;
+    const cx = puddles[p].px * pScaleX;
+    const cy = puddles[p].py * pScaleY;
+    const rx = puddles[p].rx * pScaleX;
+    const ry = puddles[p].ry * pScaleY;
     const x0 = Math.max(0, Math.floor(cx - rx));
     const x1 = Math.min(nw - 1, Math.ceil(cx + rx));
     const y0 = Math.max(0, Math.floor(cy - ry));
@@ -1215,21 +1213,23 @@ const CinematicFinishShader = {
 export function createScene(canvas, options = {}) {
   const { onModelLoadState = null } = options;
 
+  // Disable redundant default canvas MSAA when EffectComposer owns hardware WebGL2 MSAA on its renderTarget!
+  // Eliminates an entire wasted full-screen 4x MSAA backbuffer & compositor resolve on mobile GPUs with 0% visual loss!
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: !PERF.isMobile,
+    antialias: !PERF.usePostProcessing,
     powerPreference: 'high-performance',
     alpha: false,
   });
-  // Adaptive DPR: crisp 2.0x on PC/Desktop, fast 1.25x auto-scaling on Mobile GPUs
+  // Crisp high-DPI rendering: up to 2.0x on PC, sharp 1.50x..1.65x auto-scaling (min 1.25x) on Mobile GPUs
   const maxDpr = PERF.maxDpr;
-  let activeDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+  let activeDpr = Math.min(window.devicePixelRatio || 1, PERF.startDpr || maxDpr);
   renderer.setPixelRatio(activeDpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.24;
   renderer.shadowMap.enabled = PERF.useShadows;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = PERF.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x050814);
@@ -1254,7 +1254,7 @@ export function createScene(canvas, options = {}) {
     PERF.cameraFar
   );
 
-  // Selective HDR Bloom + 4x MSAA + Cinematic CAS Post-Processing on Desktop; Single-Pass Direct Render on Mobile!
+  // Selective HDR Bloom + Hardware MSAA (2x Mobile / 4x Desktop) + Cinematic CAS on Desktop
   let composer = null;
   let bloomPass = null;
   let cinematicPass = null;
@@ -1265,23 +1265,28 @@ export function createScene(canvas, options = {}) {
       const rtH = Math.max(2, Math.floor(window.innerHeight * dpr));
       const renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: THREE.HalfFloatType,
-        samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+        samples: renderer.capabilities.isWebGL2 ? PERF.msaaSamples : 0,
       });
       composer = new EffectComposer(renderer, renderTarget);
       composer.setPixelRatio(dpr);
       composer.setSize(window.innerWidth, window.innerHeight);
       composer.addPass(new RenderPass(scene, camera));
       bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(2, Math.floor(window.innerWidth * 0.5)), Math.max(2, Math.floor(window.innerHeight * 0.5))),
+        new THREE.Vector2(
+          Math.max(2, Math.floor(window.innerWidth * PERF.bloomScale)),
+          Math.max(2, Math.floor(window.innerHeight * PERF.bloomScale))
+        ),
         0.36, // lush optical light glow without blowing out glossy paint/chrome
         0.42, // refined realistic optical halation radius
         1.04  // strict HDR threshold: only true emissive lights, flames & streetlamps bloom!
       );
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
-      cinematicPass = new ShaderPass(CinematicFinishShader);
-      cinematicPass.uniforms.uResolution.value.set(rtW, rtH);
-      composer.addPass(cinematicPass);
+      if (PERF.useCinematicPass) {
+        cinematicPass = new ShaderPass(CinematicFinishShader);
+        cinematicPass.uniforms.uResolution.value.set(rtW, rtH);
+        composer.addPass(cinematicPass);
+      }
     } catch {
       composer = null;
       bloomPass = null;
@@ -1290,15 +1295,15 @@ export function createScene(canvas, options = {}) {
   }
 
   // Ambient & Sky/Moon/Sun hemisphere light
-  const hemiLight = new THREE.HemisphereLight(0x6c90d8, 0x101628, PERF.isMobile ? 1.28 : 1.08);
+  const hemiLight = new THREE.HemisphereLight(0x6c90d8, 0x101628, 1.08);
   scene.add(hemiLight);
 
-  // Key directional sun / moonlight (2048px soft shadows on Desktop; feathered contact AO on Mobile!)
-  const moonDir = new THREE.DirectionalLight(0xaac8ff, PERF.isMobile ? 1.65 : 1.45);
+  // Key directional sun / moonlight casting crisp tight car shadow (512px Mobile / 2048px Desktop!)
+  const moonDir = new THREE.DirectionalLight(0xaac8ff, 1.45);
   moonDir.position.set(-10, 22, 12);
   moonDir.castShadow = PERF.useShadows;
   if (PERF.useShadows) {
-    moonDir.shadow.mapSize.set(2048, 2048);
+    moonDir.shadow.mapSize.set(PERF.shadowMapSize, PERF.shadowMapSize);
     moonDir.shadow.bias = -0.0004;
     moonDir.shadow.normalBias = 0.02;
     moonDir.shadow.camera.left = -5.5;
@@ -1311,31 +1316,32 @@ export function createScene(canvas, options = {}) {
   scene.add(moonDir);
   scene.add(moonDir.target);
 
-  // Subtle rear-quarter rim fill on Desktop (skipped on Mobile to cut per-pixel PBR light loop cost!)
+  // Subtle rear-quarter rim fill so Chase-cam rear curves, carbon diffusers & badges gleam crisply
   const chaseRimDir = new THREE.DirectionalLight(0x88b8ff, 0.92);
   chaseRimDir.position.set(8, 7, 16);
   if (PERF.useRimDirLight) {
     scene.add(chaseRimDir);
   }
 
-  // Soft cockpit interior fill light (added on Desktop; skipped on Mobile)
+  // Soft cockpit interior fill light (Desktop; skipped on mobile to keep shader light loop lean)
   const cockpitLight = new THREE.PointLight(0x9ecaff, 0, 2.6, 2);
   cockpitLight.position.set(0, 1.15, 0.1);
   if (PERF.useExtraPointLights) {
     scene.add(cockpitLight);
   }
 
-  // Pooled overhead moving streetlights (3 PointLights on Desktop; 1 fast PointLight on Mobile!)
-  const dynamicLightA = new THREE.PointLight(0xffb45c, PERF.isMobile ? 54 : 46, 56, 1.4);
+  // Pooled overhead moving streetlights (warm amber + cool cyan reflections on mobile & desktop!)
+  const dynamicLightA = new THREE.PointLight(0xffb45c, 46, 56, 1.4);
   dynamicLightA.position.set(0, 8.6, -12);
   scene.add(dynamicLightA);
 
   const dynamicLightB = new THREE.PointLight(0x7ed6ff, 40, 56, 1.4);
   dynamicLightB.position.set(0, 8.6, -44);
+  scene.add(dynamicLightB);
+
   const dynamicLightC = new THREE.PointLight(0xffbc68, 36, 48, 1.4);
   dynamicLightC.position.set(0, 8.6, 16);
   if (PERF.useExtraPointLights) {
-    scene.add(dynamicLightB);
     scene.add(dynamicLightC);
   }
 
@@ -1879,10 +1885,10 @@ export function createScene(canvas, options = {}) {
 
       hemiLight.color.setHex(0x9ed4ff);
       hemiLight.groundColor.setHex(0x3a424d);
-      hemiLight.intensity = PERF.isMobile ? 1.42 : 1.25;
+      hemiLight.intensity = 1.25;
 
       moonDir.color.setHex(0xfff3d8);
-      moonDir.intensity = PERF.isMobile ? 3.35 : 3.15;
+      moonDir.intensity = 3.15;
       chaseRimDir.color.setHex(0xc8e4ff);
       chaseRimDir.intensity = 0.62;
 
@@ -1942,10 +1948,10 @@ export function createScene(canvas, options = {}) {
 
       hemiLight.color.setHex(0x5a82b8);
       hemiLight.groundColor.setHex(0x0f1828);
-      hemiLight.intensity = PERF.isMobile ? 1.16 : 0.96;
+      hemiLight.intensity = 0.96;
 
       moonDir.color.setHex(0x90b8f0);
-      moonDir.intensity = PERF.isMobile ? 1.38 : 1.15;
+      moonDir.intensity = 1.15;
       chaseRimDir.color.setHex(0x7aa8e4);
       chaseRimDir.intensity = 0.82;
 
@@ -2009,10 +2015,10 @@ export function createScene(canvas, options = {}) {
 
       hemiLight.color.setHex(0x6c90d8);
       hemiLight.groundColor.setHex(0x101628);
-      hemiLight.intensity = PERF.isMobile ? 1.28 : 1.08;
+      hemiLight.intensity = 1.08;
 
       moonDir.color.setHex(0xaac8ff);
-      moonDir.intensity = PERF.isMobile ? 1.65 : 1.45;
+      moonDir.intensity = 1.45;
       chaseRimDir.color.setHex(0x88b8ff);
       chaseRimDir.intensity = 0.92;
 
@@ -2071,7 +2077,6 @@ export function createScene(canvas, options = {}) {
   }
 
   function getEnvironment() {
-    highwayScenery.setEnvironment(next);
     return envMode;
   }
 
@@ -2290,6 +2295,8 @@ export function createScene(canvas, options = {}) {
   let lastResizeW = -1;
   let lastResizeH = -1;
   let lastResizeDpr = -1;
+  let lastCamFov = -1;
+  let lastCamNear = -1;
   let perfFrameCount = 0;
   let perfElapsed = 0;
 
@@ -2306,7 +2313,10 @@ export function createScene(canvas, options = {}) {
       composer.setSize(w, h);
     }
     if (bloomPass) {
-      bloomPass.setSize(Math.max(2, Math.floor(w * 0.5)), Math.max(2, Math.floor(h * 0.5)));
+      bloomPass.setSize(
+        Math.max(2, Math.floor(w * PERF.bloomScale)),
+        Math.max(2, Math.floor(h * PERF.bloomScale))
+      );
     }
     if (cinematicPass) {
       cinematicPass.uniforms.uResolution.value.set(
@@ -2375,18 +2385,18 @@ export function createScene(canvas, options = {}) {
     if (dt > 0.002 && dt < 0.25) {
       perfFrameCount += 1;
       perfElapsed += dt;
-      if (perfElapsed >= 1.8) {
+      if (perfElapsed >= 1.25) {
         const avgFps = perfFrameCount / perfElapsed;
         const targetCap = Math.min(window.devicePixelRatio || 1, maxDpr);
-        if (avgFps < 46 && activeDpr > PERF.minDpr) {
-          activeDpr = Math.max(PERF.minDpr, Math.round((activeDpr - 0.14) * 100) / 100);
+        if (avgFps < 50 && activeDpr > PERF.minDpr) {
+          activeDpr = Math.max(PERF.minDpr, Math.round((activeDpr - 0.08) * 100) / 100);
           applyResolution(
             Math.max(1, Math.round(canvas.clientWidth || window.innerWidth)),
             Math.max(1, Math.round(canvas.clientHeight || window.innerHeight)),
             activeDpr
           );
         } else if (avgFps > 57 && activeDpr < targetCap) {
-          activeDpr = Math.min(targetCap, Math.round((activeDpr + 0.08) * 100) / 100);
+          activeDpr = Math.min(targetCap, Math.round((activeDpr + 0.06) * 100) / 100);
           applyResolution(
             Math.max(1, Math.round(canvas.clientWidth || window.innerWidth)),
             Math.max(1, Math.round(canvas.clientHeight || window.innerHeight)),
@@ -2413,22 +2423,26 @@ export function createScene(canvas, options = {}) {
       stagingGroup.rotation.x = _hProj.pitch;
     }
 
-    // 2. Scroll GPU-instanced guardrail posts & reflectors along the curved highway!
+    // 2. Scroll GPU-instanced guardrail posts & reflectors along the curved highway (1 LUT lookup per post!)
     const postOffset = posMod(dist, POST_SPACING);
+    const uPost = GUARDRAIL_X + 0.06;
+    const uRef = GUARDRAIL_X - 0.08;
     for (let i = 0; i < POST_COUNT; i++) {
       const rawZ = 34 - i * POST_SPACING + postOffset;
       const z = wrapLoopZ(rawZ, POST_LOOP, 36, rearViewActive);
       const ds = -z;
       const worldW = dist + ds;
 
-      projectHighwayPoint(-(GUARDRAIL_X + 0.06), 0.46, ds, _hProj);
+      projectHighwayPoint(0, 0, ds, _hProj);
+      const cosH = Math.cos(_hProj.heading);
+      const sinH = Math.sin(_hProj.heading);
       _instEuler.set(_hProj.pitch, -_hProj.heading, 0, 'YXZ');
       _instQuat.setFromEuler(_instEuler);
-      _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y, _hProj.z), _instQuat, _oneScale);
+
+      _instMatrix.compose(_instPos.set(_hProj.x - uPost * cosH, _hProj.y + 0.46, _hProj.z - uPost * sinH), _instQuat, _oneScale);
       postInst.setMatrixAt(i * 2, _instMatrix);
 
-      projectHighwayPoint(-(GUARDRAIL_X - 0.08), 0.78, ds, _hProj);
-      _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y, _hProj.z), _instQuat, _oneScale);
+      _instMatrix.compose(_instPos.set(_hProj.x - uRef * cosH, _hProj.y + 0.78, _hProj.z - uRef * sinH), _instQuat, _oneScale);
       refLeftInst.setMatrixAt(i, _instMatrix);
 
       // Right post + amber reflector (skip across Staging Area merge opening [46..166])
@@ -2437,12 +2451,10 @@ export function createScene(canvas, options = {}) {
         postInst.setMatrixAt(i * 2 + 1, _instMatrix);
         refRightInst.setMatrixAt(i, _instMatrix);
       } else {
-        projectHighwayPoint(GUARDRAIL_X + 0.06, 0.46, ds, _hProj);
-        _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y, _hProj.z), _instQuat, _oneScale);
+        _instMatrix.compose(_instPos.set(_hProj.x + uPost * cosH, _hProj.y + 0.46, _hProj.z + uPost * sinH), _instQuat, _oneScale);
         postInst.setMatrixAt(i * 2 + 1, _instMatrix);
 
-        projectHighwayPoint(GUARDRAIL_X - 0.08, 0.78, ds, _hProj);
-        _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y, _hProj.z), _instQuat, _oneScale);
+        _instMatrix.compose(_instPos.set(_hProj.x + uRef * cosH, _hProj.y + 0.78, _hProj.z + uRef * sinH), _instQuat, _oneScale);
         refRightInst.setMatrixAt(i, _instMatrix);
       }
     }
@@ -2474,14 +2486,35 @@ export function createScene(canvas, options = {}) {
     studWhiteInst.instanceMatrix.needsUpdate = true;
     studAmberInst.instanceMatrix.needsUpdate = true;
 
-    // 3. Scroll GPU-instanced streetlights along curves (automatically hidden inside Al-Azhar Tunnel!)
+    // 3. Scroll GPU-instanced streetlights along curves (automatically culled inside Al-Azhar Tunnel & skips glow uploads in Day mode!)
     const lightOffset = posMod(dist, LIGHT_SPACING);
+    const showLampGlow = envMode !== 'day';
+    let anyStreetlightVisible = false;
     for (let i = 0; i < LIGHT_COUNT; i++) {
       const z = wrapLoopZ(32 - i * LIGHT_SPACING + lightOffset, LIGHT_LOOP, 36, rearViewActive);
       const ds = -z;
       const worldW = dist + ds;
       const inTunSpan = isInsideTunnelSpan(worldW);
 
+      if (inTunSpan) {
+        for (let s = 0; s < 2; s++) {
+          const idx = i * 2 + s;
+          _instMatrix.compose(_instPos.set(0, -60, 0), _instQuat.identity(), _zeroScale);
+          poleInst.setMatrixAt(idx, _instMatrix);
+          armInst.setMatrixAt(idx, _instMatrix);
+          headInst.setMatrixAt(idx, _instMatrix);
+          if (showLampGlow) {
+            poolInst.setMatrixAt(idx, _instMatrix);
+            coneInst.setMatrixAt(idx, _instMatrix);
+            lampHaloPositions[idx * 3] = 0;
+            lampHaloPositions[idx * 3 + 1] = -60;
+            lampHaloPositions[idx * 3 + 2] = 0;
+          }
+        }
+        continue;
+      }
+
+      anyStreetlightVisible = true;
       projectHighwayPoint(0, 0, ds, _hProj);
       _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
       _instQuat.setFromEuler(_instEuler);
@@ -2492,67 +2525,81 @@ export function createScene(canvas, options = {}) {
         const side = s === 0 ? -1 : 1;
         const idx = i * 2 + s;
         const hideRightPole = side === 1 && worldW > STAGING_BACK_W - 2 && worldW < STAGING_MERGE_END_W + 3;
-        if (hideRightPole || inTunSpan) {
+        if (hideRightPole) {
           _instMatrix.compose(_instPos.set(0, -60, 0), _instQuat, _zeroScale);
           poleInst.setMatrixAt(idx, _instMatrix);
           armInst.setMatrixAt(idx, _instMatrix);
           headInst.setMatrixAt(idx, _instMatrix);
-          poolInst.setMatrixAt(idx, _instMatrix);
-          coneInst.setMatrixAt(idx, _instMatrix);
-          lampHaloPositions[idx * 3] = 0;
-          lampHaloPositions[idx * 3 + 1] = -60;
-          lampHaloPositions[idx * 3 + 2] = 0;
+          if (showLampGlow) {
+            poolInst.setMatrixAt(idx, _instMatrix);
+            coneInst.setMatrixAt(idx, _instMatrix);
+            lampHaloPositions[idx * 3] = 0;
+            lampHaloPositions[idx * 3 + 1] = -60;
+            lampHaloPositions[idx * 3 + 2] = 0;
+          }
         } else {
           const uPole = side * (GUARDRAIL_X + 0.85);
           const uArm = side * (GUARDRAIL_X - 0.6);
           const uHead = side * (GUARDRAIL_X - 2.0);
-          const uPool = side * 6.0;
           _instMatrix.compose(_instPos.set(_hProj.x + uPole * cosH, _hProj.y + 4.6, _hProj.z + uPole * sinH), _instQuat, _oneScale);
           poleInst.setMatrixAt(idx, _instMatrix);
           _instMatrix.compose(_instPos.set(_hProj.x + uArm * cosH, _hProj.y + 9.1, _hProj.z + uArm * sinH), _instQuat, _oneScale);
           armInst.setMatrixAt(idx, _instMatrix);
           _instMatrix.compose(_instPos.set(_hProj.x + uHead * cosH, _hProj.y + 8.98, _hProj.z + uHead * sinH), _instQuat, _oneScale);
           headInst.setMatrixAt(idx, _instMatrix);
-          _instMatrix.compose(_instPos.set(_hProj.x + uPool * cosH, _hProj.y + 0.03, _hProj.z + uPool * sinH), _instQuat, _oneScale);
-          poolInst.setMatrixAt(idx, _instMatrix);
-          _instMatrix.compose(_instPos.set(_hProj.x + uHead * cosH, _hProj.y + 4.52, _hProj.z + uHead * sinH), _instQuat, _oneScale);
-          coneInst.setMatrixAt(idx, _instMatrix);
-          lampHaloPositions[idx * 3] = _hProj.x + uHead * cosH;
-          lampHaloPositions[idx * 3 + 1] = _hProj.y + 8.88;
-          lampHaloPositions[idx * 3 + 2] = _hProj.z + uHead * sinH;
+          if (showLampGlow) {
+            const uPool = side * 6.0;
+            _instMatrix.compose(_instPos.set(_hProj.x + uPool * cosH, _hProj.y + 0.03, _hProj.z + uPool * sinH), _instQuat, _oneScale);
+            poolInst.setMatrixAt(idx, _instMatrix);
+            _instMatrix.compose(_instPos.set(_hProj.x + uHead * cosH, _hProj.y + 4.52, _hProj.z + uHead * sinH), _instQuat, _oneScale);
+            coneInst.setMatrixAt(idx, _instMatrix);
+            lampHaloPositions[idx * 3] = _hProj.x + uHead * cosH;
+            lampHaloPositions[idx * 3 + 1] = _hProj.y + 8.88;
+            lampHaloPositions[idx * 3 + 2] = _hProj.z + uHead * sinH;
+          }
         }
       }
     }
-    poleInst.instanceMatrix.needsUpdate = true;
-    armInst.instanceMatrix.needsUpdate = true;
-    headInst.instanceMatrix.needsUpdate = true;
-    poolInst.instanceMatrix.needsUpdate = true;
-    coneInst.instanceMatrix.needsUpdate = true;
-    lampHaloGeo.attributes.position.needsUpdate = true;
+    poleInst.visible = anyStreetlightVisible;
+    armInst.visible = anyStreetlightVisible;
+    headInst.visible = anyStreetlightVisible;
+    poolInst.visible = anyStreetlightVisible && showLampGlow;
+    coneInst.visible = anyStreetlightVisible && showLampGlow;
+    lampHaloPoints.visible = anyStreetlightVisible && showLampGlow;
+    if (anyStreetlightVisible) {
+      poleInst.instanceMatrix.needsUpdate = true;
+      armInst.instanceMatrix.needsUpdate = true;
+      headInst.instanceMatrix.needsUpdate = true;
+      if (showLampGlow) {
+        poolInst.instanceMatrix.needsUpdate = true;
+        coneInst.instanceMatrix.needsUpdate = true;
+        lampHaloGeo.attributes.position.needsUpdate = true;
+      }
+    }
 
-    // Leapfrog dynamic overhead PointLights along the curved road (1 light on mobile, 3 on desktop)
+    // Leapfrog dynamic overhead PointLights along the curved road (2 lights on mobile, 3 on desktop)
     const nearLightZ = -18 + lightOffset;
     const dsLightA = -nearLightZ;
+    const dsLightB = rearViewActive ? dsLightA - LIGHT_SPACING : dsLightA + LIGHT_SPACING;
     projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightA, _hProj);
     dynamicLightA.position.set(_hProj.x, _hProj.y, _hProj.z);
+    projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightB, _hProj);
+    dynamicLightB.position.set(_hProj.x, _hProj.y, _hProj.z);
     if (PERF.useExtraPointLights) {
-      const dsLightB = rearViewActive ? dsLightA - LIGHT_SPACING : dsLightA + LIGHT_SPACING;
       const dsLightC = rearViewActive ? dsLightA - LIGHT_SPACING * 2 : dsLightA - LIGHT_SPACING;
-      projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightB, _hProj);
-      dynamicLightB.position.set(_hProj.x, _hProj.y, _hProj.z);
       projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightC, _hProj);
       dynamicLightC.position.set(_hProj.x, _hProj.y, _hProj.z);
     }
     if (envMode === 'day') {
       const tunLightBoost = inTunnel * 54;
       dynamicLightA.intensity = tunLightBoost;
+      dynamicLightB.intensity = tunLightBoost * 0.9;
       if (PERF.useExtraPointLights) {
-        dynamicLightB.intensity = tunLightBoost * 0.9;
         dynamicLightC.intensity = tunLightBoost * 0.75;
       }
     }
 
-    // Keep tight real-time shadow frustum centered cleanly on the player car (Desktop only)
+    // Keep tight real-time shadow frustum centered cleanly on the player car (512px Mobile / 2048px Desktop)
     if (PERF.useShadows) {
       if (envMode === 'day') {
         moonDir.position.set(physicsState.x - 16, 28, 14);
@@ -2587,75 +2634,111 @@ export function createScene(canvas, options = {}) {
       }
     }
 
-    // 4b. Scroll Cairo Downtown skyscrapers ONLY within Cairo Downtown (hidden smoothly across Bridge/Tunnel/Desert/Corniche!)
+    // 4b. Scroll Cairo Downtown skyscrapers ONLY within Cairo Downtown (early-out culled across Bridge/Tunnel/Desert/Corniche!)
     const playerCs = wrapCircuitDistance(Math.max(0, dist));
-    const showHorizonCity = playerCs < 1180 || playerCs > 5900;
-    const cityShift = posMod(dist * 0.85, CITY_LOOP);
-    const isCairoFlankWorld = (wS) => {
-      if (wS < 1180) return true;
-      const cs = wrapCircuitDistance(wS);
-      return cs < 1160 || cs > 6640;
-    };
+    const anyCairoPossible = dist < 1560 || playerCs < 1560 || playerCs > 5860;
+    if (!anyCairoPossible) {
+      glassMidInst.visible = false;
+      glassTallInst.visible = false;
+      concreteInst.visible = false;
+      spireInst.visible = false;
+      crownAccentInst.visible = false;
+      beaconPoints.visible = false;
+    } else {
+      const showHorizonCity = playerCs < 1180 || playerCs > 5900;
+      const cityShift = posMod(dist * 0.85, CITY_LOOP);
+      const isCairoFlankWorld = (wS) => {
+        if (wS < 1180) return true;
+        const cs = wrapCircuitDistance(wS);
+        return cs < 1160 || cs > 6640;
+      };
 
-    const updateTowerInst = (list, instMesh) => {
-      for (let i = 0; i < list.length; i++) {
-        const t = list[i];
-        if (t.isHorizon) {
-          if (!showHorizonCity) {
+      const updateTowerInst = (list, instMesh) => {
+        let anyVisible = false;
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
+          if (t.isHorizon) {
+            if (!showHorizonCity) {
+              _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+              instMesh.setMatrixAt(i * 2, _instMatrix);
+              instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
+              continue;
+            }
+            anyVisible = true;
+            const hz = rearViewActive ? -t.baseZ : t.baseZ;
+            _instMatrix.compose(_instPos.set(t.x, t.h * 0.5 - 2, hz), _instQuat.identity(), _instScale.set(t.w, t.h, t.d));
+            instMesh.setMatrixAt(i * 2, _instMatrix);
+            if (t.hasCrown) {
+              const ch = Math.max(6, t.h * 0.18);
+              _instMatrix.compose(_instPos.set(t.x, t.h + ch * 0.5 - 2.2, hz), _instQuat.identity(), _instScale.set(t.w * 0.68, ch, t.d * 0.68));
+              instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
+            } else {
+              _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+              instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
+            }
+            continue;
+          }
+
+          const z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
+          const ds = -z;
+          const worldW = dist + ds;
+          if (ds > 350 || ds < -330 || !isCairoFlankWorld(worldW)) {
             _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
             instMesh.setMatrixAt(i * 2, _instMatrix);
             instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
             continue;
           }
-          const hz = rearViewActive ? -t.baseZ : t.baseZ;
-          _instMatrix.compose(_instPos.set(t.x, t.h * 0.5 - 2, hz), _instQuat.identity(), _instScale.set(t.w, t.h, t.d));
+
+          anyVisible = true;
+          projectHighwayPoint(t.x, 0, ds, _hProj);
+          _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
+          _instQuat.setFromEuler(_instEuler);
+          _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h * 0.5 - 1, _hProj.z), _instQuat, _instScale.set(t.w, t.h, t.d));
           instMesh.setMatrixAt(i * 2, _instMatrix);
+
           if (t.hasCrown) {
             const ch = Math.max(6, t.h * 0.18);
-            _instMatrix.compose(_instPos.set(t.x, t.h + ch * 0.5 - 2.2, hz), _instQuat.identity(), _instScale.set(t.w * 0.68, ch, t.d * 0.68));
+            _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h + ch * 0.5 - 1.2, _hProj.z), _instQuat, _instScale.set(t.w * 0.68, ch, t.d * 0.68));
             instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
           } else {
-            _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+            _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat, _zeroScale);
             instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
           }
+        }
+        instMesh.visible = anyVisible;
+        if (anyVisible) instMesh.instanceMatrix.needsUpdate = true;
+      };
+      updateTowerInst(glassMidTowers, glassMidInst);
+      updateTowerInst(glassTallTowers, glassTallInst);
+      updateTowerInst(concreteTowers, concreteInst);
+
+      let anySpire = false;
+      for (let i = 0; i < spireSpecs.length; i++) {
+        const t = spireSpecs[i];
+        if (t.isHorizon) {
+          if (!showHorizonCity) {
+            _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+            spireInst.setMatrixAt(i, _instMatrix);
+            beaconPositions[i * 3] = 0;
+            beaconPositions[i * 3 + 1] = -140;
+            beaconPositions[i * 3 + 2] = 0;
+            continue;
+          }
+          anySpire = true;
+          const hz = rearViewActive ? -t.baseZ : t.baseZ;
+          const topY = t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 2.2;
+          const spireH = 12 + (i % 4) * 4;
+          _instMatrix.compose(_instPos.set(t.x, topY + spireH * 0.5, hz), _instQuat.identity(), _instScale.set(1, spireH, 1));
+          spireInst.setMatrixAt(i, _instMatrix);
+          beaconPositions[i * 3] = t.x;
+          beaconPositions[i * 3 + 1] = topY + spireH + 0.4;
+          beaconPositions[i * 3 + 2] = hz;
           continue;
         }
 
         const z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
         const ds = -z;
-        const worldW = dist + ds;
-        if (ds > 350 || ds < -330 || !isCairoFlankWorld(worldW)) {
-          _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
-          instMesh.setMatrixAt(i * 2, _instMatrix);
-          instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
-          continue;
-        }
-
-        projectHighwayPoint(t.x, 0, ds, _hProj);
-        _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
-        _instQuat.setFromEuler(_instEuler);
-        _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h * 0.5 - 1, _hProj.z), _instQuat, _instScale.set(t.w, t.h, t.d));
-        instMesh.setMatrixAt(i * 2, _instMatrix);
-
-        if (t.hasCrown) {
-          const ch = Math.max(6, t.h * 0.18);
-          _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h + ch * 0.5 - 1.2, _hProj.z), _instQuat, _instScale.set(t.w * 0.68, ch, t.d * 0.68));
-          instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
-        } else {
-          _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat, _zeroScale);
-          instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
-        }
-      }
-      instMesh.instanceMatrix.needsUpdate = true;
-    };
-    updateTowerInst(glassMidTowers, glassMidInst);
-    updateTowerInst(glassTallTowers, glassTallInst);
-    updateTowerInst(concreteTowers, concreteInst);
-
-    for (let i = 0; i < spireSpecs.length; i++) {
-      const t = spireSpecs[i];
-      if (t.isHorizon) {
-        if (!showHorizonCity) {
+        if (ds > 350 || ds < -330 || !isCairoFlankWorld(dist + ds)) {
           _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
           spireInst.setMatrixAt(i, _instMatrix);
           beaconPositions[i * 3] = 0;
@@ -2663,72 +2746,63 @@ export function createScene(canvas, options = {}) {
           beaconPositions[i * 3 + 2] = 0;
           continue;
         }
-        const hz = rearViewActive ? -t.baseZ : t.baseZ;
-        const topY = t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 2.2;
+        anySpire = true;
+        projectHighwayPoint(t.x, 0, ds, _hProj);
+        const topY = _hProj.y + t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 1.2;
         const spireH = 12 + (i % 4) * 4;
-        _instMatrix.compose(_instPos.set(t.x, topY + spireH * 0.5, hz), _instQuat.identity(), _instScale.set(1, spireH, 1));
+        _instMatrix.compose(_instPos.set(_hProj.x, topY + spireH * 0.5, _hProj.z), _instQuat.identity(), _instScale.set(1, spireH, 1));
         spireInst.setMatrixAt(i, _instMatrix);
-        beaconPositions[i * 3] = t.x;
+        beaconPositions[i * 3] = _hProj.x;
         beaconPositions[i * 3 + 1] = topY + spireH + 0.4;
-        beaconPositions[i * 3 + 2] = hz;
-        continue;
+        beaconPositions[i * 3 + 2] = _hProj.z;
+      }
+      spireInst.visible = anySpire;
+      beaconPoints.visible = anySpire && envMode !== 'day';
+      if (anySpire) {
+        spireInst.instanceMatrix.needsUpdate = true;
+        if (beaconPoints.visible) {
+          beaconGeo.attributes.position.needsUpdate = true;
+          beaconMat.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(strobeClock * 3.1));
+        }
       }
 
-      const z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
-      const ds = -z;
-      if (ds > 350 || ds < -330 || !isCairoFlankWorld(dist + ds)) {
-        _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
-        spireInst.setMatrixAt(i, _instMatrix);
-        beaconPositions[i * 3] = 0;
-        beaconPositions[i * 3 + 1] = -140;
-        beaconPositions[i * 3 + 2] = 0;
-        continue;
-      }
-      projectHighwayPoint(t.x, 0, ds, _hProj);
-      const topY = _hProj.y + t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 1.2;
-      const spireH = 12 + (i % 4) * 4;
-      _instMatrix.compose(_instPos.set(_hProj.x, topY + spireH * 0.5, _hProj.z), _instQuat.identity(), _instScale.set(1, spireH, 1));
-      spireInst.setMatrixAt(i, _instMatrix);
-      beaconPositions[i * 3] = _hProj.x;
-      beaconPositions[i * 3 + 1] = topY + spireH + 0.4;
-      beaconPositions[i * 3 + 2] = _hProj.z;
-    }
-    spireInst.instanceMatrix.needsUpdate = true;
-    beaconGeo.attributes.position.needsUpdate = true;
-    if (beaconPoints.visible) {
-      beaconMat.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(strobeClock * 3.1));
-    }
-
-    if (crownAccentInst.visible) {
-      for (let i = 0; i < crownAccentSpecs.length; i++) {
-        const t = crownAccentSpecs[i];
-        if (t.isHorizon) {
-          if (!showHorizonCity) {
+      if (envMode !== 'day') {
+        let anyCrown = false;
+        for (let i = 0; i < crownAccentSpecs.length; i++) {
+          const t = crownAccentSpecs[i];
+          if (t.isHorizon) {
+            if (!showHorizonCity) {
+              _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+              crownAccentInst.setMatrixAt(i, _instMatrix);
+              continue;
+            }
+            anyCrown = true;
+            const hz = rearViewActive ? -t.baseZ : t.baseZ;
+            const ch = Math.max(6, t.h * 0.18);
+            _instMatrix.compose(_instPos.set(t.x, t.h + ch - 2.5, hz), _instQuat.identity(), _instScale.set(t.w * 0.70, 0.55, t.d * 0.70));
+            crownAccentInst.setMatrixAt(i, _instMatrix);
+            continue;
+          }
+          const z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
+          const ds = -z;
+          if (ds > 350 || ds < -330 || !isCairoFlankWorld(dist + ds)) {
             _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
             crownAccentInst.setMatrixAt(i, _instMatrix);
             continue;
           }
-          const hz = rearViewActive ? -t.baseZ : t.baseZ;
+          anyCrown = true;
+          projectHighwayPoint(t.x, 0, ds, _hProj);
+          _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
+          _instQuat.setFromEuler(_instEuler);
           const ch = Math.max(6, t.h * 0.18);
-          _instMatrix.compose(_instPos.set(t.x, t.h + ch - 2.5, hz), _instQuat.identity(), _instScale.set(t.w * 0.70, 0.55, t.d * 0.70));
+          _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h + ch - 1.5, _hProj.z), _instQuat, _instScale.set(t.w * 0.70, 0.55, t.d * 0.70));
           crownAccentInst.setMatrixAt(i, _instMatrix);
-          continue;
         }
-        const z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
-        const ds = -z;
-        if (ds > 350 || ds < -330 || !isCairoFlankWorld(dist + ds)) {
-          _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
-          crownAccentInst.setMatrixAt(i, _instMatrix);
-          continue;
-        }
-        projectHighwayPoint(t.x, 0, ds, _hProj);
-        _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
-        _instQuat.setFromEuler(_instEuler);
-        const ch = Math.max(6, t.h * 0.18);
-        _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h + ch - 1.5, _hProj.z), _instQuat, _instScale.set(t.w * 0.70, 0.55, t.d * 0.70));
-        crownAccentInst.setMatrixAt(i, _instMatrix);
+        crownAccentInst.visible = anyCrown;
+        if (anyCrown) crownAccentInst.instanceMatrix.needsUpdate = true;
+      } else {
+        crownAccentInst.visible = false;
       }
-      crownAccentInst.instanceMatrix.needsUpdate = true;
     }
 
     // 4c. Animate 3D falling rain streaks when Rain mode is active (paused automatically inside Al-Azhar Tunnel!)
@@ -3143,7 +3217,11 @@ export function createScene(canvas, options = {}) {
     const targetBank = rearViewActive ? -baseBank : baseBank;
     camCurrentRoll += (targetBank - camCurrentRoll) * Math.min(1, 8 * dt);
     camera.rotation.z += camCurrentRoll;
-    camera.updateProjectionMatrix();
+    if (Math.abs(camera.fov - lastCamFov) > 0.01 || camera.near !== lastCamNear) {
+      lastCamFov = camera.fov;
+      lastCamNear = camera.near;
+      camera.updateProjectionMatrix();
+    }
 
     // Soft interior cabin fill light ONLY in Driver POV so dashboard & steering wheel gleam at night!
     if (isDriverPov) {

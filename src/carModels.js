@@ -673,7 +673,7 @@ function boostMaterialAnisotropy(mat, anisotropy = 8) {
   }
 }
 
-function toPhysicalMaterial(srcMat, overrides) {
+function toPhysicalMaterial(srcMat, overrides, useClearcoat = true) {
   const baseParams = {
     name: srcMat.name,
     color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
@@ -696,12 +696,12 @@ function toPhysicalMaterial(srcMat, overrides) {
     depthWrite: srcMat.depthWrite !== undefined ? srcMat.depthWrite : true,
   };
 
-  const mat = PERF.usePhysicalClearcoat
+  const mat = useClearcoat
     ? new THREE.MeshPhysicalMaterial(baseParams)
     : new THREE.MeshStandardMaterial(baseParams);
 
   if (overrides) {
-    if (PERF.usePhysicalClearcoat) {
+    if (useClearcoat) {
       Object.assign(mat, overrides);
     } else {
       for (const [k, v] of Object.entries(overrides)) {
@@ -735,6 +735,9 @@ function enhanceCarMaterials(container, config, options = {}) {
   const glassMats = [];
 
   const paintSet = config.paintMaterials ? new Set(config.paintMaterials) : null;
+  const allowClearcoat = isPlayer ? PERF.usePlayerClearcoat : PERF.useTrafficClearcoat;
+  // Glowing HDR lights & metallic chrome look identical on MeshStandardMaterial; save double-lobe clearcoat shader on mobile!
+  const allowSecondaryClearcoat = PERF.isMobile ? false : allowClearcoat;
 
   container.traverse((obj) => {
     if (!obj.isMesh) return;
@@ -794,7 +797,7 @@ function enhanceCarMaterials(container, config, options = {}) {
           clearcoatRoughness: 0.05,
           envMapIntensity: 1.2,
           toneMapped: false,
-        });
+        }, allowSecondaryClearcoat);
         lightMat.userData.redlineRole = role;
         taillightMats.push(lightMat);
         if (role === 'brake') brakeLightMats.push(lightMat);
@@ -817,7 +820,7 @@ function enhanceCarMaterials(container, config, options = {}) {
           clearcoatRoughness: 0.04,
           envMapIntensity: 1.4,
           toneMapped: false,
-        });
+        }, allowSecondaryClearcoat);
         hlMat.userData.redlineRole = role;
         hlMat.userData.isYellowDrl = isYellowDrl;
         hlMat.userData.isRedDrl = isRedDrl;
@@ -841,7 +844,7 @@ function enhanceCarMaterials(container, config, options = {}) {
           opacity: chaseOpacity,
           depthWrite: false,
           envMapIntensity: isInteriorGlass ? 0.9 : 2.05,
-        });
+        }, allowClearcoat);
         gMat.userData.redlineRole = role;
         gMat.userData.chaseOpacity = chaseOpacity;
         gMat.userData.isInteriorGlass = isInteriorGlass;
@@ -850,14 +853,13 @@ function enhanceCarMaterials(container, config, options = {}) {
         return gMat;
       }
 
-      // 4. Tires / Matte Rubber
+      // 4. Tires / Matte Rubber (always fast MeshStandardMaterial — never inherit GLB MeshPhysicalMaterial!)
       if (role === 'tire') {
-        const tMat = mat.clone();
-        tMat.roughness = 0.84;
-        tMat.metalness = 0.05;
-        tMat.envMapIntensity = 0.45;
-        if ('transmission' in tMat) tMat.transmission = 0;
-        boostMaterialAnisotropy(tMat, 8);
+        const tMat = toPhysicalMaterial(mat, {
+          roughness: 0.84,
+          metalness: 0.05,
+          envMapIntensity: 0.45,
+        }, false);
         tMat.userData.redlineRole = role;
         upgradedCache.set(cacheKey, tMat);
         return tMat;
@@ -871,7 +873,7 @@ function enhanceCarMaterials(container, config, options = {}) {
           clearcoat: 0.95,
           clearcoatRoughness: 0.08,
           envMapIntensity: 1.6,
-        });
+        }, allowClearcoat);
         cMat.userData.redlineRole = role;
         upgradedCache.set(cacheKey, cMat);
         return cMat;
@@ -886,7 +888,7 @@ function enhanceCarMaterials(container, config, options = {}) {
           clearcoat: 1.0,
           clearcoatRoughness: 0.038,
           envMapIntensity: 1.85,
-        });
+        }, allowClearcoat);
         if (paintOverrideHex !== null && paintOverrideHex !== undefined) {
           pMat.color.setHex(paintOverrideHex);
           if (hasTex) pMat.color.multiplyScalar(1.3);
@@ -903,33 +905,29 @@ function enhanceCarMaterials(container, config, options = {}) {
       // 7. Chrome / Alloy / Exhaust / Metal trim
       if (role === 'metal') {
         const mMat = toPhysicalMaterial(mat, {
-          roughness: Math.min(mat.roughness !== undefined ? mat.roughness : 0.20, 0.20),
-          metalness: Math.max(mat.metalness !== undefined ? mat.metalness : 0.84, 0.84),
+          roughness: Math.min(mat.roughness !== undefined ? mat.roughness : 0.20, 0.18),
+          metalness: Math.max(mat.metalness !== undefined ? mat.metalness : 0.84, 0.86),
           clearcoat: 0.55,
           clearcoatRoughness: 0.08,
-          envMapIntensity: 1.72,
-        });
+          envMapIntensity: 1.78,
+        }, allowSecondaryClearcoat);
         mMat.userData.redlineRole = role;
         upgradedCache.set(cacheKey, mMat);
         return mMat;
       }
 
-      // 8. General exterior/interior trim materials — crisp anisotropic filtering & balanced reflections!
-      const gMat = mat.clone();
-      if ('envMapIntensity' in gMat) {
-        gMat.envMapIntensity = Math.min(1.25, Math.max(gMat.envMapIntensity || 0.9, 0.95));
-      }
-      if ('transmission' in gMat && gMat.transmission > 0) {
-        gMat.transmission = 0;
-      }
-      boostMaterialAnisotropy(gMat, 8);
-      // Keep illuminated cockpit gauges/screens readable in Driver POV while clamping non-light blooms!
+      // 8. General exterior/interior trim materials — fast MeshStandardMaterial + crisp anisotropic filtering!
       const isCockpitDisplay = /cockpit|dial|disp|dash|lcd|led_rpm|led_steer|gauge|gforce|btn_stter/i.test(mName);
-      if (isCockpitDisplay && (gMat.emissiveMap || (gMat.emissive && gMat.emissive.getHex() > 0))) {
-        gMat.emissiveIntensity = Math.min(0.95, Math.max(gMat.emissiveIntensity || 0.65, 0.72));
-      } else if (gMat.emissive && gMat.emissiveIntensity > 0.6) {
-        gMat.emissiveIntensity = 0.25;
+      let nextEmissiveIntensity = mat.emissiveIntensity !== undefined ? mat.emissiveIntensity : 1;
+      if (isCockpitDisplay && (mat.emissiveMap || (mat.emissive && mat.emissive.getHex() > 0))) {
+        nextEmissiveIntensity = Math.min(0.95, Math.max(nextEmissiveIntensity || 0.65, 0.72));
+      } else if (mat.emissive && nextEmissiveIntensity > 0.6) {
+        nextEmissiveIntensity = 0.25;
       }
+      const gMat = toPhysicalMaterial(mat, {
+        envMapIntensity: Math.min(1.25, Math.max(mat.envMapIntensity || 0.9, 0.95)),
+        emissiveIntensity: nextEmissiveIntensity,
+      }, false);
       gMat.userData.redlineRole = role;
       upgradedCache.set(cacheKey, gMat);
       return gMat;
@@ -1034,18 +1032,225 @@ function splitMergedWheelIntoCorners(mesh, containerInvMatrix, cornerParts) {
 }
 
 // ============================================================================
-// Geometry Merging Pass — collapses fragmented GLB exports (e.g. 1,122 Elantra
-// polySurface meshes & 3,387 Maya nodes -> ~28 clean draw calls!)
+// Geometry Merging Pass — Indexed BufferGeometry Merge + Traffic Draw-Call Batching
+// Preserves shared vertex indices (4x-5x fewer vertex shader transforms on mobile & PC!)
+// and optionally collapses solid-color traffic materials into vertex-colored buckets.
 // ============================================================================
 
+function simplifyIndexedGeometryByCell(geo, cellSize = 0.022) {
+  const indexAttr = geo.index;
+  const posAttr = geo.attributes.position;
+  if (!indexAttr || !posAttr || indexAttr.count < 9000) return geo;
+
+  const normAttr = geo.attributes.normal;
+  const colAttr = geo.attributes.color;
+  const invCell = 1 / cellSize;
+
+  const cellToNewVert = new Map();
+  const vertRemap = new Int32Array(posAttr.count);
+  const sumPos = [];
+  const sumNorm = [];
+  const sumCol = [];
+  const counts = [];
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const px = posAttr.getX(i);
+    const py = posAttr.getY(i);
+    const pz = posAttr.getZ(i);
+    const gx = Math.round(px * invCell);
+    const gy = Math.round(py * invCell);
+    const gz = Math.round(pz * invCell);
+    let key = `${gx},${gy},${gz}`;
+    if (colAttr) {
+      const cr = Math.round(colAttr.getX(i) * 4);
+      const cg = Math.round(colAttr.getY(i) * 4);
+      const cb = Math.round(colAttr.getZ(i) * 4);
+      key += `:${cr},${cg},${cb}`;
+    }
+
+    let id = cellToNewVert.get(key);
+    if (id === undefined) {
+      id = counts.length;
+      cellToNewVert.set(key, id);
+      sumPos.push(px, py, pz);
+      if (normAttr) sumNorm.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
+      else sumNorm.push(0, 1, 0);
+      if (colAttr) sumCol.push(colAttr.getX(i), colAttr.getY(i), colAttr.getZ(i));
+      counts.push(1);
+    } else {
+      const o = id * 3;
+      sumPos[o] += px;
+      sumPos[o + 1] += py;
+      sumPos[o + 2] += pz;
+      if (normAttr) {
+        sumNorm[o] += normAttr.getX(i);
+        sumNorm[o + 1] += normAttr.getY(i);
+        sumNorm[o + 2] += normAttr.getZ(i);
+      }
+      if (colAttr) {
+        sumCol[o] += colAttr.getX(i);
+        sumCol[o + 1] += colAttr.getY(i);
+        sumCol[o + 2] += colAttr.getZ(i);
+      }
+      counts[id] += 1;
+    }
+    vertRemap[i] = id;
+  }
+
+  const newIndices = [];
+  for (let t = 0; t < indexAttr.count; t += 3) {
+    const a = vertRemap[indexAttr.getX(t)];
+    const b = vertRemap[indexAttr.getX(t + 1)];
+    const c = vertRemap[indexAttr.getX(t + 2)];
+    if (a === b || b === c || c === a) continue;
+    newIndices.push(a, b, c);
+  }
+
+  if (newIndices.length < 36 || newIndices.length >= indexAttr.count * 0.9) {
+    return geo;
+  }
+
+  const vCount = counts.length;
+  const positions = new Float32Array(vCount * 3);
+  const normals = new Float32Array(vCount * 3);
+  const colors = colAttr ? new Float32Array(vCount * 3) : null;
+
+  for (let i = 0; i < vCount; i++) {
+    const invN = 1 / counts[i];
+    const o = i * 3;
+    positions[o] = sumPos[o] * invN;
+    positions[o + 1] = sumPos[o + 1] * invN;
+    positions[o + 2] = sumPos[o + 2] * invN;
+
+    const nx = sumNorm[o];
+    const ny = sumNorm[o + 1];
+    const nz = sumNorm[o + 2];
+    const nLen = Math.hypot(nx, ny, nz) || 1;
+    normals[o] = nx / nLen;
+    normals[o + 1] = ny / nLen;
+    normals[o + 2] = nz / nLen;
+
+    if (colors) {
+      colors[o] = sumCol[o] * invN;
+      colors[o + 1] = sumCol[o + 1] * invN;
+      colors[o + 2] = sumCol[o + 2] * invN;
+    }
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  if (colors) out.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const idxArr = vCount <= 65535 ? new Uint16Array(newIndices) : new Uint32Array(newIndices);
+  out.setIndex(new THREE.BufferAttribute(idxArr, 1));
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  geo.dispose();
+  return out;
+}
+
 function mergeMeshesByMaterial(rootGroup, options = {}) {
-  const { castShadow = false, receiveShadow = false } = options;
+  const {
+    castShadow = false,
+    receiveShadow = false,
+    bucketTrafficMaterials = false,
+    simplifyTrimOverTris = 0,
+  } = options;
   rootGroup.updateMatrixWorld(true);
   const invRoot = rootGroup.matrixWorld.clone().invert();
 
-  // Group all visible mesh slices by material instance
+  // Shared vertex-colored materials for collapsing untextured opaque traffic sub-materials into 3 draw calls!
+  // Keyed by side so DoubleSide Sketchfab traffic shells never lose inward faces.
+  const trafficBucketMats = new Map();
+  const getTrafficBucketMat = (kind, side) => {
+    const key = `${kind}:${side}`;
+    let m = trafficBucketMats.get(key);
+    if (m) return m;
+    if (kind === 'lights') {
+      m = new THREE.MeshBasicMaterial({
+        name: 'traffic_lights_hdr',
+        color: 0xffffff,
+        vertexColors: true,
+        toneMapped: false,
+        side,
+      });
+    } else if (kind === 'metal') {
+      m = new THREE.MeshStandardMaterial({
+        name: 'traffic_metal_chrome',
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.24,
+        metalness: 0.84,
+        envMapIntensity: 1.65,
+        side,
+      });
+    } else {
+      m = new THREE.MeshStandardMaterial({
+        name: 'traffic_trim_matte',
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.78,
+        metalness: 0.08,
+        envMapIntensity: 0.65,
+        side,
+      });
+    }
+    trafficBucketMats.set(key, m);
+    return m;
+  };
+
+  const resolveBucket = (mat) => {
+    if (!bucketTrafficMaterials) {
+      return { targetMat: mat, bakeColor: null, isTrimBucket: false };
+    }
+    const role = mat.userData?.redlineRole || 'general';
+    const hasMap = Boolean(
+      mat.map || mat.normalMap || mat.roughnessMap || mat.metalnessMap || mat.emissiveMap || mat.aoMap
+    );
+    if (role === 'paint' || role === 'glass' || hasMap || mat.transparent || mat.alphaTest > 0) {
+      return { targetMat: mat, bakeColor: null, isTrimBucket: false };
+    }
+    const side = mat.side !== undefined ? mat.side : THREE.FrontSide;
+    if (role === 'head' || role === 'tail' || role === 'brake') {
+      const ei = mat.emissiveIntensity !== undefined ? mat.emissiveIntensity : 1;
+      const em = mat.emissive || mat.color;
+      return {
+        targetMat: getTrafficBucketMat('lights', side),
+        bakeColor: [em.r * ei, em.g * ei, em.b * ei],
+        isTrimBucket: true,
+      };
+    }
+    if (role === 'metal') {
+      const c = mat.color;
+      return {
+        targetMat: getTrafficBucketMat('metal', side),
+        bakeColor: [c.r, c.g, c.b],
+        isTrimBucket: true,
+      };
+    }
+    const c = mat.color;
+    return {
+      targetMat: getTrafficBucketMat('trim', side),
+      bakeColor: [c.r, c.g, c.b],
+      isTrimBucket: true,
+    };
+  };
+
+  // Group all visible mesh slices by (possibly bucketed) material instance
   const buckets = new Map();
+  const bucketMeta = new Map();
   const sourceGeos = new Set();
+
+  const pushSlice = (mat, geo, toRoot, start, count) => {
+    const { targetMat, bakeColor, isTrimBucket } = resolveBucket(mat);
+    let list = buckets.get(targetMat);
+    if (!list) {
+      list = [];
+      buckets.set(targetMat, list);
+      bucketMeta.set(targetMat, { isTrimBucket });
+    }
+    list.push({ geo, toRoot, start, count, bakeColor });
+  };
 
   rootGroup.traverse((obj) => {
     if (!obj.isMesh || !obj.visible) return;
@@ -1061,24 +1266,14 @@ function mergeMeshesByMaterial(rootGroup, options = {}) {
         const grp = geo.groups[g];
         const mat = mats[grp.materialIndex];
         if (!mat || grp.count <= 0) continue;
-        let list = buckets.get(mat);
-        if (!list) {
-          list = [];
-          buckets.set(mat, list);
-        }
-        list.push({ geo, toRoot, start: grp.start, count: grp.count });
+        pushSlice(mat, geo, toRoot, grp.start, grp.count);
       }
     } else {
       const mat = mats[0];
       if (!mat) return;
       const totalVerts = geo.index ? geo.index.count : geo.attributes.position.count;
       if (totalVerts <= 0) return;
-      let list = buckets.get(mat);
-      if (!list) {
-        list = [];
-        buckets.set(mat, list);
-      }
-      list.push({ geo, toRoot, start: 0, count: totalVerts });
+      pushSlice(mat, geo, toRoot, 0, totalVerts);
     }
   });
 
@@ -1090,35 +1285,76 @@ function mergeMeshesByMaterial(rootGroup, options = {}) {
   const normalMat = new THREE.Matrix3();
 
   for (const [mat, entries] of buckets.entries()) {
-    let totalVerts = 0;
+    const meta = bucketMeta.get(mat);
+    let totalUniqueVerts = 0;
+    let totalIndices = 0;
     let anyUv = false;
     let anyUv1 = false;
-    let anyColor = false;
+    let anyColor = Boolean(mat.vertexColors);
     const wantUv1 = Boolean(mat.aoMap || mat.lightMap);
     const wantColor = Boolean(mat.vertexColors);
 
+    const prepared = [];
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
-      const triVerts = Math.floor(e.count / 3) * 3;
-      totalVerts += triVerts;
-      const attrs = e.geo.attributes;
-      if (attrs.uv) anyUv = true;
-      if (wantUv1 && attrs.uv1) anyUv1 = true;
-      if (wantColor && attrs.color) anyColor = true;
+      const triCount = Math.floor(e.count / 3) * 3;
+      if (triCount <= 0) continue;
+      const geo = e.geo;
+      const posAttr = geo.attributes.position;
+      const indexAttr = geo.index;
+
+      if (!meta.isTrimBucket) {
+        if (geo.attributes.uv) anyUv = true;
+        if (wantUv1 && geo.attributes.uv1) anyUv1 = true;
+      }
+      if (wantColor && (geo.attributes.color || e.bakeColor)) anyColor = true;
+
+      let remap = null;
+      let uniqueList = null;
+      let uniqueCount = 0;
+      if (indexAttr) {
+        if (e.start === 0 && triCount === indexAttr.count) {
+          uniqueCount = posAttr.count;
+        } else {
+          remap = new Int32Array(posAttr.count);
+          remap.fill(-1);
+          uniqueList = [];
+          const triEnd = e.start + triCount;
+          for (let t = e.start; t < triEnd; t++) {
+            const vi = indexAttr.getX(t);
+            if (remap[vi] === -1) {
+              remap[vi] = uniqueList.length;
+              uniqueList.push(vi);
+            }
+          }
+          uniqueCount = uniqueList.length;
+        }
+      } else {
+        uniqueCount = triCount;
+      }
+
+      prepared.push({ ...e, triCount, remap, uniqueList, uniqueCount });
+      totalUniqueVerts += uniqueCount;
+      totalIndices += triCount;
     }
 
-    if (totalVerts === 0) continue;
+    if (totalIndices === 0 || totalUniqueVerts === 0) continue;
 
-    const positions = new Float32Array(totalVerts * 3);
-    const normals = new Float32Array(totalVerts * 3);
-    const uvs = anyUv ? new Float32Array(totalVerts * 2) : null;
-    const uv1s = anyUv1 ? new Float32Array(totalVerts * 2) : null;
-    const colors = anyColor ? new Float32Array(totalVerts * 3) : null;
+    const positions = new Float32Array(totalUniqueVerts * 3);
+    const normals = new Float32Array(totalUniqueVerts * 3);
+    const uvs = anyUv ? new Float32Array(totalUniqueVerts * 2) : null;
+    const uv1s = anyUv1 ? new Float32Array(totalUniqueVerts * 2) : null;
+    const colors = anyColor ? new Float32Array(totalUniqueVerts * 3) : null;
+    const indices =
+      totalUniqueVerts <= 65535
+        ? new Uint16Array(totalIndices)
+        : new Uint32Array(totalIndices);
 
     let writeVert = 0;
+    let writeIdx = 0;
 
-    for (let i = 0; i < entries.length; i++) {
-      const { geo, toRoot, start, count } = entries[i];
+    for (let i = 0; i < prepared.length; i++) {
+      const { geo, toRoot, start, triCount, bakeColor, remap, uniqueList, uniqueCount } = prepared[i];
       const posAttr = geo.attributes.position;
       if (!geo.attributes.normal) {
         geo.computeVertexNormals();
@@ -1131,73 +1367,92 @@ function mergeMeshesByMaterial(rootGroup, options = {}) {
 
       normalMat.getNormalMatrix(toRoot);
       const flipWinding = toRoot.determinant() < 0;
-      const triEnd = start + Math.floor(count / 3) * 3;
+      const baseVert = writeVert;
+      const br = bakeColor ? bakeColor[0] : 1;
+      const bg = bakeColor ? bakeColor[1] : 1;
+      const bb = bakeColor ? bakeColor[2] : 1;
 
-      for (let t = start; t < triEnd; t += 3) {
-        const idx0 = indexAttr ? indexAttr.getX(t) : t;
-        const idx1 = indexAttr ? indexAttr.getX(t + (flipWinding ? 2 : 1)) : t + (flipWinding ? 2 : 1);
-        const idx2 = indexAttr ? indexAttr.getX(t + (flipWinding ? 1 : 2)) : t + (flipWinding ? 1 : 2);
+      const copyVertex = (srcIdx) => {
+        const pOff = writeVert * 3;
+        v.fromBufferAttribute(posAttr, srcIdx).applyMatrix4(toRoot);
+        positions[pOff] = v.x;
+        positions[pOff + 1] = v.y;
+        positions[pOff + 2] = v.z;
 
-        const tri = [idx0, idx1, idx2];
-        for (let k = 0; k < 3; k++) {
-          const vi = tri[k];
-          const pOff = writeVert * 3;
+        if (normAttr) {
+          n.fromBufferAttribute(normAttr, srcIdx).applyMatrix3(normalMat).normalize();
+          normals[pOff] = n.x;
+          normals[pOff + 1] = n.y;
+          normals[pOff + 2] = n.z;
+        } else {
+          normals[pOff + 1] = 1;
+        }
 
-          v.fromBufferAttribute(posAttr, vi).applyMatrix4(toRoot);
-          positions[pOff] = v.x;
-          positions[pOff + 1] = v.y;
-          positions[pOff + 2] = v.z;
-
-          if (normAttr) {
-            n.fromBufferAttribute(normAttr, vi).applyMatrix3(normalMat).normalize();
-            normals[pOff] = n.x;
-            normals[pOff + 1] = n.y;
-            normals[pOff + 2] = n.z;
+        if (uvs && uvAttr) {
+          const uOff = writeVert * 2;
+          uvs[uOff] = uvAttr.getX(srcIdx);
+          uvs[uOff + 1] = uvAttr.getY(srcIdx);
+        }
+        if (uv1s && uv1Attr) {
+          const uOff = writeVert * 2;
+          uv1s[uOff] = uv1Attr.getX(srcIdx);
+          uv1s[uOff + 1] = uv1Attr.getY(srcIdx);
+        }
+        if (colors) {
+          if (colAttr) {
+            colors[pOff] = colAttr.getX(srcIdx) * br;
+            colors[pOff + 1] = colAttr.getY(srcIdx) * bg;
+            colors[pOff + 2] = colAttr.getZ(srcIdx) * bb;
           } else {
-            normals[pOff + 1] = 1;
+            colors[pOff] = br;
+            colors[pOff + 1] = bg;
+            colors[pOff + 2] = bb;
           }
+        }
+        writeVert++;
+      };
 
-          if (uvs) {
-            const uOff = writeVert * 2;
-            if (uvAttr) {
-              uvs[uOff] = uvAttr.getX(vi);
-              uvs[uOff + 1] = uvAttr.getY(vi);
-            }
+      const triEnd = start + triCount;
+      if (indexAttr) {
+        if (uniqueList) {
+          for (let u = 0; u < uniqueList.length; u++) copyVertex(uniqueList[u]);
+          for (let t = start; t < triEnd; t += 3) {
+            indices[writeIdx++] = baseVert + remap[indexAttr.getX(t)];
+            indices[writeIdx++] = baseVert + remap[indexAttr.getX(t + (flipWinding ? 2 : 1))];
+            indices[writeIdx++] = baseVert + remap[indexAttr.getX(t + (flipWinding ? 1 : 2))];
           }
-
-          if (uv1s) {
-            const uOff = writeVert * 2;
-            if (uv1Attr) {
-              uv1s[uOff] = uv1Attr.getX(vi);
-              uv1s[uOff + 1] = uv1Attr.getY(vi);
-            }
+        } else {
+          for (let vi = 0; vi < uniqueCount; vi++) copyVertex(vi);
+          for (let t = start; t < triEnd; t += 3) {
+            indices[writeIdx++] = baseVert + indexAttr.getX(t);
+            indices[writeIdx++] = baseVert + indexAttr.getX(t + (flipWinding ? 2 : 1));
+            indices[writeIdx++] = baseVert + indexAttr.getX(t + (flipWinding ? 1 : 2));
           }
-
-          if (colors) {
-            if (colAttr) {
-              colors[pOff] = colAttr.getX(vi);
-              colors[pOff + 1] = colAttr.getY(vi);
-              colors[pOff + 2] = colAttr.getZ(vi);
-            } else {
-              colors[pOff] = 1;
-              colors[pOff + 1] = 1;
-              colors[pOff + 2] = 1;
-            }
-          }
-
-          writeVert++;
+        }
+      } else {
+        for (let t = start; t < triEnd; t++) copyVertex(t);
+        for (let k = 0; k < triCount; k += 3) {
+          indices[writeIdx++] = baseVert + k;
+          indices[writeIdx++] = baseVert + k + (flipWinding ? 2 : 1);
+          indices[writeIdx++] = baseVert + k + (flipWinding ? 1 : 2);
         }
       }
     }
 
-    const mergedGeo = new THREE.BufferGeometry();
+    let mergedGeo = new THREE.BufferGeometry();
     mergedGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     if (uvs) mergedGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     if (uv1s) mergedGeo.setAttribute('uv1', new THREE.BufferAttribute(uv1s, 2));
     if (colors) mergedGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    mergedGeo.setIndex(new THREE.BufferAttribute(indices, 1));
     mergedGeo.computeBoundingBox();
     mergedGeo.computeBoundingSphere();
+
+    // Trim over-tessellated untextured traffic tire/plastic/light buckets (e.g. 138k-tri SUV!) while leaving body paint & glass untouched
+    if (simplifyTrimOverTris > 0 && meta.isTrimBucket && totalIndices / 3 > simplifyTrimOverTris) {
+      mergedGeo = simplifyIndexedGeometryByCell(mergedGeo, 0.022);
+    }
 
     const mesh = new THREE.Mesh(mergedGeo, mat);
     mesh.name = mat.name ? `merged_${mat.name}` : 'merged_mesh';
@@ -1217,6 +1472,72 @@ function mergeMeshesByMaterial(rootGroup, options = {}) {
     rootGroup.add(mergedMeshes[i]);
   }
   return mergedMeshes;
+}
+
+let cachedShadowProxyMat = null;
+function createCarShadowProxyMesh(dims) {
+  if (!cachedShadowProxyMat) {
+    cachedShadowProxyMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+    });
+  }
+  const w = Math.max(1.4, (dims ? dims.x : 1.95) * 0.90);
+  const h = Math.max(1.05, dims ? dims.y : 1.35);
+  const l = Math.max(3.6, (dims ? dims.z : 4.55) * 0.94);
+
+  const lowH = h * 0.44;
+  const lowY0 = 0.20;
+  const cabW = w * 0.78;
+  const cabH = h * 0.36;
+  const cabL = l * 0.50;
+  const cabZ = l * 0.04;
+
+  // Build 1 single 24-triangle indexed car silhouette (lower chassis + upper cabin)
+  const positions = new Float32Array([
+    // Box 0: lower body
+    -w * 0.5, lowY0, -l * 0.5,
+     w * 0.5, lowY0, -l * 0.5,
+     w * 0.5, lowY0 + lowH, -l * 0.5,
+    -w * 0.5, lowY0 + lowH, -l * 0.5,
+    -w * 0.5, lowY0,  l * 0.5,
+     w * 0.5, lowY0,  l * 0.5,
+     w * 0.5, lowY0 + lowH,  l * 0.5,
+    -w * 0.5, lowY0 + lowH,  l * 0.5,
+    // Box 1: cabin greenhouse
+    -cabW * 0.5, lowY0 + lowH - 0.04, cabZ - cabL * 0.5,
+     cabW * 0.5, lowY0 + lowH - 0.04, cabZ - cabL * 0.5,
+     cabW * 0.5, lowY0 + lowH + cabH, cabZ - cabL * 0.42,
+    -cabW * 0.5, lowY0 + lowH + cabH, cabZ - cabL * 0.42,
+    -cabW * 0.5, lowY0 + lowH - 0.04, cabZ + cabL * 0.5,
+     cabW * 0.5, lowY0 + lowH - 0.04, cabZ + cabL * 0.5,
+     cabW * 0.5, lowY0 + lowH + cabH, cabZ + cabL * 0.42,
+    -cabW * 0.5, lowY0 + lowH + cabH, cabZ + cabL * 0.42,
+  ]);
+  const boxTris = [
+    0, 2, 1, 0, 3, 2, // front
+    4, 5, 6, 4, 6, 7, // back
+    0, 4, 7, 0, 7, 3, // left
+    1, 2, 6, 1, 6, 5, // right
+    3, 7, 6, 3, 6, 2, // top
+    0, 1, 5, 0, 5, 4, // bottom
+  ];
+  const indices = new Uint16Array(boxTris.length * 2);
+  for (let i = 0; i < boxTris.length; i++) {
+    indices[i] = boxTris[i];
+    indices[boxTris.length + i] = boxTris[i] + 8;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+
+  const proxy = new THREE.Mesh(geo, cachedShadowProxyMat);
+  proxy.name = 'car_shadow_proxy';
+  proxy.castShadow = true;
+  proxy.receiveShadow = false;
+  return proxy;
 }
 
 function rigPlayerWheels(container, config) {
@@ -1613,18 +1934,19 @@ export function loadPlayerCarPrototype(carId) {
 
     const { container, dims } = normalizeModelTransform(rawScene, config);
     hideExistingPlateMeshes(container, config);
+    const useMeshShadow = PERF.useShadows && !PERF.useShadowProxy;
     const { headlightMats, taillightMats, brakeLightMats, glassMats } = enhanceCarMaterials(container, config, {
       isPlayer: true,
-      castShadow: PERF.useShadows,
-      receiveShadow: PERF.useShadows,
+      castShadow: useMeshShadow,
+      receiveShadow: useMeshShadow,
     });
 
     // Rig & merge all 4 wheels + interior steering wheel FIRST, then merge remaining static body meshes by material!
     const wheelProtos = rigPlayerWheels(container, config);
     const steeringWheelProto = rigSteeringWheel(container, config);
     const mergedBodyMeshes = mergeMeshesByMaterial(container, {
-      castShadow: PERF.useShadows,
-      receiveShadow: PERF.useShadows,
+      castShadow: useMeshShadow,
+      receiveShadow: useMeshShadow,
     });
 
     return {
@@ -1654,18 +1976,24 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
 
   const rig = buildPlayerRigShell(proto.config, glowTexWarm, glowTexRed);
 
+  const useMeshShadow = PERF.useShadows && !PERF.useShadowProxy;
   for (let i = 0; i < proto.bodyMeshes.length; i++) {
     const entry = proto.bodyMeshes[i];
     const mesh = new THREE.Mesh(entry.geometry, entry.material);
-    mesh.castShadow = PERF.useShadows;
-    mesh.receiveShadow = PERF.useShadows;
+    mesh.castShadow = useMeshShadow;
+    mesh.receiveShadow = useMeshShadow;
     rig.bodyGroup.add(mesh);
+  }
+
+  // Mobile 1-draw-call silhouette shadow hull: casts crisp dynamic shadow onto asphalt without transforming 250k GLB tris!
+  if (PERF.useShadows && PERF.useShadowProxy) {
+    rig.bodyGroup.add(createCarShadowProxyMesh(proto.dims));
   }
 
   // Mount blank Egyptian front & rear license plates on the car body
   const licensePlates = attachCarLicensePlates(rig.bodyGroup, proto.config.plates, {
     castShadow: false,
-    receiveShadow: true,
+    receiveShadow: useMeshShadow,
   });
 
   // Rigged interior steering wheel (rotates with steerAngle in Driver POV!)
@@ -1679,7 +2007,7 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
     for (let i = 0; i < swp.meshes.length; i++) {
       const m = new THREE.Mesh(swp.meshes[i].geometry, swp.meshes[i].material);
       m.castShadow = false;
-      m.receiveShadow = true;
+      m.receiveShadow = useMeshShadow;
       steeringWheelSpin.add(m);
     }
     swPivot.add(steeringWheelSpin);
@@ -1695,8 +2023,8 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
     const spinGroup = new THREE.Group();
     for (let j = 0; j < wp.meshes.length; j++) {
       const wm = new THREE.Mesh(wp.meshes[j].geometry, wp.meshes[j].material);
-      wm.castShadow = PERF.useShadows;
-      wm.receiveShadow = PERF.useShadows;
+      wm.castShadow = useMeshShadow;
+      wm.receiveShadow = useMeshShadow;
       spinGroup.add(wm);
     }
     pivot.add(spinGroup);
@@ -1942,15 +2270,17 @@ export async function loadTrafficPrototype(specIndex) {
     enhanceCarMaterials(container, cfg, {
       isPlayer: false,
       castShadow: false,
-      receiveShadow: true,
+      receiveShadow: false,
     });
     mergeMeshesByMaterial(container, {
       castShadow: false,
-      receiveShadow: true,
+      receiveShadow: false,
+      bucketTrafficMaterials: true,
+      simplifyTrimOverTris: 15000,
     });
     attachCarLicensePlates(container, cfg.plates, {
       castShadow: false,
-      receiveShadow: true,
+      receiveShadow: false,
     });
 
     return { container, dims, config: cfg };
