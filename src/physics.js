@@ -228,9 +228,9 @@ export const CAR_PRESETS = Object.freeze({
   }),
   r8: Object.freeze({
     id: 'r8',
-    name: 'Audi R8 Green Hell',
+    name: 'Audi R8 V10 Performance',
     shortName: 'AUDI R8',
-    badge: 'AUDI R8 V10 GREEN HELL // 5.2L FSI V10 • 7-STRONIC • 460 KM/H',
+    badge: 'AUDI R8 V10 PERFORMANCE QUATTRO // 5.2L FSI V10 • 7-STRONIC • 460 KM/H',
     tachBadge: 'R8 V10 // 7-DCT',
     transLabel: 'DCT',
     unlockScore: 1750000,

@@ -2098,7 +2098,7 @@ export function createScene(canvas, options = {}) {
     m8: { width: 2.08, height: 1.22, length: 4.80, paintHex: 0x2b323d, driverEye: [-0.38, 0.97, 0.22] },
     m4gt3: { width: 2.05, height: 1.35, length: 4.92, paintHex: 0xe8edf5, driverEye: [-0.304, 1.00, 0.22] },
     supra: { width: 1.91, height: 1.13, length: 4.52, paintHex: 0xee4c20, driverEye: [-0.36, 0.90, 0.22] },
-    r8: { width: 2.02, height: 1.22, length: 4.39, paintHex: 0x2f6b3c, driverEye: [-0.36, 0.96, 0.16] },
+    r8: { width: 2.04, height: 1.24, length: 4.41, paintHex: 0x004a99, driverEye: [-0.352, 0.946, 0.075] },
     amggt: { width: 2.06, height: 1.36, length: 4.58, paintHex: 0xe86a18, driverEye: [-0.36, 1.11, 0.42] },
     m4csl: { width: 2.07, height: 1.35, length: 4.80, paintHex: 0xb8101c, driverEye: [-0.366, 1.04, 0.14] },
   };

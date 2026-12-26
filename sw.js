@@ -1,4 +1,4 @@
-const CACHE_NAME = 'redline-v35';
+const CACHE_NAME = 'redline-v38';
 
 const LOCAL_ASSETS = [
   './',
@@ -8,6 +8,18 @@ const LOCAL_ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/logo.png',
+  './assets/textures/r8/airbag_hub.png',
+  './assets/textures/r8/btn_left.png',
+  './assets/textures/r8/btn_right.png',
+  './assets/textures/r8/btn_start.png',
+  './assets/textures/r8/btn_drive.png',
+  './assets/textures/r8/btn_perf.png',
+  './assets/textures/r8/btn_exhaust.png',
+  './assets/textures/r8/r8_badge.png',
+  './assets/textures/r8/perf_leather.png',
+  './assets/textures/r8/climate_left.png',
+  './assets/textures/r8/climate_center.png',
+  './assets/textures/r8/climate_right.png',
   './src/config.js',
   './src/perf.js',
   './src/main.js',

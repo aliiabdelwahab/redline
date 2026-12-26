@@ -5,8 +5,11 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { attachCarLicensePlates } from './licensePlate.js';
 import {
   upgradeM4CSLInteriorMaterials,
+  upgradeR8InteriorMaterials,
+  buildHighPolyR8SteeringWheel,
   attachSteeringWheelExtras,
   attachM4CSLCurvedDisplay,
+  attachR8VirtualCockpit,
   attachDriverHandsRig,
 } from './cockpitEnhancements.js';
 import { PERF } from './perf.js';
@@ -187,32 +190,32 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
   r8: Object.freeze({
     url: './assets/models/r8.glb',
     targetLength: 4.46,
-    maxWidth: 2.02,
+    maxWidth: 2.04,
     skipAutoFlip: true,
     extraYaw: Math.PI,
-    paintMatch: /Paint_Material1|Coloured_Material1/i,
-    preservePaintTexture: true,
-    headlightMatch: null,
-    taillightMatch: /^red_glass$/i,
-    brakeLightMatch: /^red_glass$/i,
-    glassMatch: /Window_Material1/i,
-    carbonMatch: /Carbon1_Material1/i,
-    tireMatch: /wpolySurface443/i,
-    wheelNodeMatch: /w3DWheel|3DWheel/i,
-    steerWheelMatch: null,
-    steerTilt: 0.32,
-    driverEye: [-0.36, 0.96, 0.16],
-    headlightPos: [0.68, 0.58, -2.02],
-    taillightPos: [0.66, 0.72, 2.06],
-    exhaustOffsets: [-0.58, 0.58],
-    exhaustY: 0.28,
-    exhaustZ: 2.12,
+    paintMatch: /^rM_CarPaint_Max1$/i,
+    preservePaintTexture: false,
+    headlightMatch: /^rM_Light_Max1$/i,
+    taillightMatch: /^rM_LightGlass_Red_Low_002$|rTailLight.*M_Light_Max_004/i,
+    brakeLightMatch: /^rM_LightGlass_Red_Low_002$|rTailLight.*M_Light_Max_004/i,
+    glassMatch: /^rM_Glass_WindowRear_Low1$/i,
+    carbonMatch: /^rM_CarPaint_Trim_CarbonA_Max_002$/i,
+    tireMatch: /^R83DWheel_Front_LSG3$/i,
+    wheelNodeMatch: /R83DWheel|WheelFL6|WheelRL6|rWheelFL6|rWheelRL6|rM_Rim_/i,
+    steerWheelMatch: /rSteeringWheel/i,
+    steerTilt: 0.291,
+    steerPivotOffset: [0, -0.016, 0.010],
+    driverEye: [-0.352, 0.946, 0.075],
+    headlightPos: [0.64, 0.56, -1.96],
+    taillightPos: [0.60, 0.72, 2.08],
+    exhaustOffsets: [-0.65, 0.65],
+    exhaustY: 0.31,
+    exhaustZ: 2.09,
     flameStyle: 'r8',
     shadowScale: [2.46, 5.02],
-    hidePlateMatch: /ManufacturerPlate/i,
     plates: Object.freeze({
-      rear: Object.freeze({ pos: [0.007, 0.585, 2.095], size: [0.29, 0.156], tiltX: -0.252 }),
-      front: Object.freeze({ pos: [0.007, 0.420, -2.184], size: [0.265, 0.144], tiltX: -0.10 }),
+      rear: Object.freeze({ pos: [0, 0.598, 2.132], size: [0.29, 0.152], tiltX: -0.08 }),
+      front: Object.freeze({ pos: [0, 0.405, -2.206], size: [0.265, 0.144], tiltX: -0.04 }),
     }),
   }),
   amggt: Object.freeze({
@@ -1712,6 +1715,11 @@ function rigSteeringWheel(container, config) {
   if (matched.length === 0 || union.isEmpty()) return null;
 
   const pivotPos = union.getCenter(new THREE.Vector3());
+  if (Array.isArray(config.steerPivotOffset)) {
+    pivotPos.x += config.steerPivotOffset[0] || 0;
+    pivotPos.y += config.steerPivotOffset[1] || 0;
+    pivotPos.z += config.steerPivotOffset[2] || 0;
+  }
   const tilt = config.steerTilt !== undefined ? config.steerTilt : 0.34;
 
   const tempRoot = new THREE.Group();
@@ -1973,6 +1981,8 @@ export function loadPlayerCarPrototype(carId) {
     hideExistingPlateMeshes(container, config);
     if (carId === 'm4csl') {
       upgradeM4CSLInteriorMaterials(container);
+    } else if (carId === 'r8') {
+      upgradeR8InteriorMaterials(container);
     }
     const useMeshShadow = PERF.useShadows && !PERF.useShadowProxy;
     const { headlightMats, taillightMats, brakeLightMats, glassMats } = enhanceCarMaterials(container, config, {
@@ -2045,25 +2055,35 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
     swPivot.position.copy(swp.pivotPos);
     swPivot.rotation.x = -swp.tilt;
     steeringWheelSpin = new THREE.Group();
-    for (let i = 0; i < swp.meshes.length; i++) {
-      const m = new THREE.Mesh(swp.meshes[i].geometry, swp.meshes[i].material);
-      m.castShadow = false;
-      m.receiveShadow = useMeshShadow;
-      steeringWheelSpin.add(m);
+    if (carId === 'r8') {
+      // Replace the choppy 666-tri GLB steering wheel with our silky-smooth high-poly 2019 Audi R8 V10 Performance wheel!
+      steeringWheelSpin.add(buildHighPolyR8SteeringWheel());
+    } else {
+      for (let i = 0; i < swp.meshes.length; i++) {
+        const m = new THREE.Mesh(swp.meshes[i].geometry, swp.meshes[i].material);
+        m.castShadow = false;
+        m.receiveShadow = useMeshShadow;
+        steeringWheelSpin.add(m);
+      }
+      attachSteeringWheelExtras(carId, steeringWheelSpin);
     }
-    attachSteeringWheelExtras(carId, steeringWheelSpin);
     swPivot.add(steeringWheelSpin);
     rig.bodyGroup.add(swPivot);
 
     driverHands = attachDriverHandsRig(rig.bodyGroup, swPivot, steeringWheelSpin, {
       carId,
-      rimRadius: carId === 'm4csl' ? 0.156 : (swp.rimRadius || 0.152),
+      rimRadius: carId === 'm4csl' ? 0.156 : carId === 'r8' ? 0.156 : (swp.rimRadius || 0.152),
       tubeRadius: carId === 'm4gt3' ? 0.016 : 0.0185,
     });
   }
 
-  // Continuous live BMW Curved Display (iDrive 8 M Track Cluster + M MODE: TRACK) for M4 CSL
-  const cockpitDisplay = carId === 'm4csl' ? attachM4CSLCurvedDisplay(rig.bodyGroup) : null;
+  // Live digital cockpit displays (BMW Curved Display for M4 CSL, Audi Virtual Cockpit for R8 V10 Performance)
+  const cockpitDisplay =
+    carId === 'm4csl'
+      ? attachM4CSLCurvedDisplay(rig.bodyGroup)
+      : carId === 'r8'
+        ? attachR8VirtualCockpit(rig.bodyGroup)
+        : null;
 
   const steerPivots = [];
   const spinMeshes = [];

@@ -21,12 +21,176 @@ import { PERF } from './perf.js';
 const sharedTextureCache = {
   carbonMap: null,
   carbonRough: null,
+  carbonNormal: null,
   alcantaraMap: null,
   leatherMap: null,
+  leatherNormal: null,
+  perfNormal: null,
   brushedAluMap: null,
   skinMap: null,
   sleeveMap: null,
+  r8PhotoTex: new Map(),
 };
+
+let sharedImgLoader = null;
+function loadR8PhotoTex(filename, { repeat = null, srgb = true } = {}) {
+  const key = `${filename}|${repeat ? repeat.join(',') : 'clamp'}|${srgb ? 's' : 'l'}`;
+  if (sharedTextureCache.r8PhotoTex.has(key)) return sharedTextureCache.r8PhotoTex.get(key);
+  if (!sharedImgLoader) sharedImgLoader = new THREE.TextureLoader();
+  const tex = sharedImgLoader.load(`./assets/textures/r8/${filename}`);
+  tex.anisotropy = Math.min(8, PERF.maxAnisotropy || 4);
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeat[0], repeat[1]);
+  } else {
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+  }
+  sharedTextureCache.r8PhotoTex.set(key, tex);
+  return tex;
+}
+
+// Convert a grayscale height canvas into a true tangent-space RGB normal map (gives real 3D leather/carbon/dimple micro-specular!)
+function heightCanvasToNormalTexture(heightCanvas, strength = 2.2, repeat = [1, 1]) {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const hctx = heightCanvas.getContext('2d');
+  const normCanvas = createCanvas2D(w, h);
+  const nctx = normCanvas.getContext('2d');
+  if (!hctx || !nctx) return finalizeTexture(normCanvas, { repeat, srgb: false });
+
+  const src = hctx.getImageData(0, 0, w, h).data;
+  const out = nctx.createImageData(w, h);
+  const dst = out.data;
+
+  const sample = (x, y) => {
+    const xx = ((x % w) + w) % w;
+    const yy = ((y % h) + h) % h;
+    return src[(yy * w + xx) * 4] / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
+      const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
+      let nx = -dx;
+      let ny = -dy;
+      let nz = 1.0;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      nx *= inv;
+      ny *= inv;
+      nz *= inv;
+      const idx = (y * w + x) * 4;
+      dst[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      dst[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      dst[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      dst[idx + 3] = 255;
+    }
+  }
+  nctx.putImageData(out, 0, 0);
+  return finalizeTexture(normCanvas, { repeat, srgb: false });
+}
+
+// True 2x2 diagonal twill carbon weave tangent-space normal map
+function getCarbonNormalMap() {
+  if (sharedTextureCache.carbonNormal) return sharedTextureCache.carbonNormal;
+  const size = 256;
+  const hc = createCanvas2D(size, size);
+  const ctx = hc.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#404040';
+    ctx.fillRect(0, 0, size, size);
+    const cell = 16;
+    const cols = size / cell;
+    for (let y = 0; y < cols; y++) {
+      for (let x = 0; x < cols; x++) {
+        const isWarp = ((x + y) & 3) < 2;
+        const px = x * cell;
+        const py = y * cell;
+        if (isWarp) {
+          const g = ctx.createLinearGradient(px, py, px + cell, py);
+          g.addColorStop(0.0, '#444444');
+          g.addColorStop(0.5, '#e8e8e8');
+          g.addColorStop(1.0, '#444444');
+          ctx.fillStyle = g;
+          ctx.fillRect(px + 0.5, py + 1, cell - 1, cell - 2);
+        } else {
+          const g = ctx.createLinearGradient(px, py, px, py + cell);
+          g.addColorStop(0.0, '#3a3a3a');
+          g.addColorStop(0.5, '#c8c8c8');
+          g.addColorStop(1.0, '#3a3a3a');
+          ctx.fillStyle = g;
+          ctx.fillRect(px + 1, py + 0.5, cell - 2, cell - 1);
+        }
+      }
+    }
+  }
+  sharedTextureCache.carbonNormal = heightCanvasToNormalTexture(hc, 1.8);
+  return sharedTextureCache.carbonNormal;
+}
+
+// True Fine Nappa leather pebble micro-grain tangent-space normal map
+function getLeatherNormalMap() {
+  if (sharedTextureCache.leatherNormal) return sharedTextureCache.leatherNormal;
+  const size = 256;
+  const hc = createCanvas2D(size, size);
+  const ctx = hc.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#707070';
+    ctx.fillRect(0, 0, size, size);
+    let seed = 0x73c1b5;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 2800; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 1.2 + rand() * 2.1;
+      const g = ctx.createRadialGradient(x, y, 0.2, x, y, r);
+      g.addColorStop(0.0, '#dcdcdc');
+      g.addColorStop(0.7, '#9c9c9c');
+      g.addColorStop(1.0, '#505050');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  sharedTextureCache.leatherNormal = heightCanvasToNormalTexture(hc, 1.6);
+  return sharedTextureCache.leatherNormal;
+}
+
+// True perforated steering-wheel leather dimple normal map
+function getPerfLeatherNormalMap() {
+  if (sharedTextureCache.perfNormal) return sharedTextureCache.perfNormal;
+  const size = 128;
+  const hc = createCanvas2D(size, size);
+  const ctx = hc.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#cccccc';
+    ctx.fillRect(0, 0, size, size);
+    const step = 16;
+    for (let row = 0; row < size / step; row++) {
+      for (let col = 0; col < size / step; col++) {
+        const cx = col * step + ((row & 1) ? step * 0.5 : 0) + step * 0.25;
+        const cy = row * step + step * 0.5;
+        const g = ctx.createRadialGradient(cx, cy, 0.5, cx, cy, 4.4);
+        g.addColorStop(0.0, '#181818');
+        g.addColorStop(0.65, '#484848');
+        g.addColorStop(1.0, '#cccccc');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  sharedTextureCache.perfNormal = heightCanvasToNormalTexture(hc, 2.6, [1, 1]);
+  return sharedTextureCache.perfNormal;
+}
 
 function createCanvas2D(w, h) {
   const c = document.createElement('canvas');
@@ -705,8 +869,593 @@ export function upgradeM4CSLInteriorMaterials(container) {
   });
 }
 
+// Cull choppy low-poly triangles inside a car-space bounding box (used to remove blocky GLB hex dials cleanly!)
+function cullTrianglesInCarBox(mesh, invContainer, boxMin, boxMax) {
+  const srcGeo = mesh.geometry;
+  if (!srcGeo || !srcGeo.attributes?.position) return;
+  const geo = srcGeo.clone();
+  mesh.geometry = geo;
+
+  const posAttr = geo.attributes.position;
+  const toCar = new THREE.Matrix4().multiplyMatrices(invContainer, mesh.matrixWorld);
+  const v0 = new THREE.Vector3();
+  const v1 = new THREE.Vector3();
+  const v2 = new THREE.Vector3();
+
+  const inBox = (p) =>
+    p.x >= boxMin[0] && p.x <= boxMax[0] &&
+    p.y >= boxMin[1] && p.y <= boxMax[1] &&
+    p.z >= boxMin[2] && p.z <= boxMax[2];
+
+  if (geo.index) {
+    const idx = geo.index;
+    const kept = [];
+    for (let t = 0; t < idx.count; t += 3) {
+      const a = idx.getX(t);
+      const b = idx.getX(t + 1);
+      const c = idx.getX(t + 2);
+      v0.fromBufferAttribute(posAttr, a).applyMatrix4(toCar);
+      v1.fromBufferAttribute(posAttr, b).applyMatrix4(toCar);
+      v2.fromBufferAttribute(posAttr, c).applyMatrix4(toCar);
+      // Remove triangle if centroid or majority of its vertices sit in the choppy hex dial protrusion zone
+      const cx = (v0.x + v1.x + v2.x) / 3;
+      const cy = (v0.y + v1.y + v2.y) / 3;
+      const cz = (v0.z + v1.z + v2.z) / 3;
+      if (inBox({ x: cx, y: cy, z: cz })) continue;
+      kept.push(a, b, c);
+    }
+    const nextIdx = posAttr.count <= 65535 ? new Uint16Array(kept) : new Uint32Array(kept);
+    geo.setIndex(new THREE.BufferAttribute(nextIdx, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+  }
+}
+
 // ============================================================================
-// 2. BMW M4 CSL Steering Wheel 12-o'Clock Red Center Stripe (spins with wheel!)
+// 1b. 2019 Audi R8 V10 Performance Quattro Interior Material Restoration Pass
+// ============================================================================
+export function upgradeR8InteriorMaterials(container) {
+  container.updateMatrixWorld(true);
+  const invContainer = container.matrixWorld.clone().invert();
+  const allowClearcoat = Boolean(PERF.usePlayerClearcoat);
+
+  const carbonTex = getCarbonFiberTextures();
+  const alcantaraTex = getAlcantaraTexture();
+
+  const makeMat = (Ctor, params) => {
+    const m = new Ctor(params);
+    m.userData.redlineCustomInterior = true;
+    m.userData.redlineRole = 'interior';
+    return m;
+  };
+
+  // Glossy 2x2 twill carbon fiber with true tangent-space weave normal map (monoposto, console, door inserts)
+  const carbonNorm = getCarbonNormalMap();
+  const r8CarbonMat = allowClearcoat
+    ? makeMat(THREE.MeshPhysicalMaterial, {
+        name: 'r8_int_carbon_twill',
+        color: 0xffffff,
+        map: carbonTex.map,
+        roughnessMap: carbonTex.roughnessMap,
+        normalMap: carbonNorm,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughness: 0.24,
+        metalness: 0.18,
+        clearcoat: 0.96,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.15,
+      })
+    : makeMat(THREE.MeshStandardMaterial, {
+        name: 'r8_int_carbon_twill',
+        color: 0xffffff,
+        map: carbonTex.map,
+        roughnessMap: carbonTex.roughnessMap,
+        normalMap: carbonNorm,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughness: 0.24,
+        metalness: 0.24,
+        envMapIntensity: 1.15,
+      });
+
+  // Charcoal Alcantara micro-suede (flat-bottom steering wheel rim & bucket seat inserts)
+  const r8AlcantaraMat = makeMat(THREE.MeshStandardMaterial, {
+    name: 'r8_int_alcantara',
+    color: 0xc2c8d2,
+    map: alcantaraTex,
+    roughness: 0.93,
+    metalness: 0.02,
+    envMapIntensity: 0.36,
+  });
+
+  // Auto-dimming reflective interior rearview mirror
+  const r8MirrorMat = makeMat(THREE.MeshStandardMaterial, {
+    name: 'r8_int_mirror_glass',
+    color: 0x2a3648,
+    roughness: 0.05,
+    metalness: 0.96,
+    envMapIntensity: 1.9,
+  });
+
+  // Glossy Audi Ceramic Red brake calipers (pops cleanly behind dark machined wheels!)
+  const r8CaliperMat = makeMat(THREE.MeshStandardMaterial, {
+    name: 'r8_ceramic_caliper_red',
+    color: 0xd80e1c,
+    roughness: 0.24,
+    metalness: 0.45,
+    envMapIntensity: 1.35,
+  });
+
+  let calibratedMainInteriorMat = null;
+
+  container.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const pName = obj.parent ? obj.parent.name || '' : '';
+    const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    const mName = srcMat ? srcMat.name || '' : '';
+
+    // Glossy red ceramic brake calipers
+    if (/^R8CalliperExotic6_Front_LSG3$/i.test(mName)) {
+      obj.material = r8CaliperMat;
+      return;
+    }
+
+    // Interior rearview mirror glass
+    if (/^rInterior1_Mesh_007_M_Interior_Max3$/i.test(pName)) {
+      obj.material = r8MirrorMat;
+      return;
+    }
+
+    // Steering wheel Alcantara rim & seat Alcantara inserts
+    if (/^rM_InteriorTiledSimple_Max1$/i.test(mName)) {
+      applyBoxProjectedCarUVs(obj, invContainer, 0.085);
+      obj.material = r8AlcantaraMat;
+      return;
+    }
+
+    // Glossy 2x2 twill carbon fiber interior trim (monoposto surround, center console, door inserts)
+    if (/^rM_InteriorTiled_Common_Max1$/i.test(mName)) {
+      applyBoxProjectedCarUVs(obj, invContainer, 0.036);
+      obj.material = r8CarbonMat;
+      return;
+    }
+
+    // Calibrate main textured Forza interior leather/dash & cull choppy hex climate dial bumps
+    if (/^rM_Interior_Max1$/i.test(mName)) {
+      if (/^rInterior1_Mesh_007_M_Interior_Max$/i.test(pName)) {
+        // Cleanly strip the 3 choppy 6-sided climate dial protrusions so our smooth sculpted teardrop dials sit flush!
+        cullTrianglesInCarBox(obj, invContainer, [-0.105, 0.595, -0.512], [0.140, 0.708, -0.440]);
+      }
+      if (!calibratedMainInteriorMat) {
+        calibratedMainInteriorMat = makeMat(THREE.MeshStandardMaterial, {
+          name: 'r8_int_leather_main',
+          color: 0xd0d6e0,
+          map: srcMat.map || null,
+          normalMap: srcMat.normalMap || getLeatherNormalMap(),
+          normalScale: new THREE.Vector2(0.75, 0.75),
+          roughness: 0.68,
+          metalness: 0.05,
+          envMapIntensity: 0.48,
+        });
+      }
+      obj.material = calibratedMainInteriorMat;
+    }
+  });
+}
+
+// ============================================================================
+// 2. Photorealistic 2019 Audi R8 V10 Performance Flat-Bottom Steering Wheel
+//    Uses REAL photographed Audi R8 4S cockpit textures (perforated leather,
+//    stitched Fine Nappa airbag hub + Audi 4-rings + AIRBAG, left/right wing
+//    multifunction switch clusters, red START ENGINE STOP, drive select,
+//    checkered Performance Mode, exhaust valve, and macro R8 badge) mapped
+//    onto smooth high-poly contoured geometry with true normal maps!
+// ============================================================================
+
+function createR8QuattroPlaqueTexture() {
+  const c = createCanvas2D(256, 72);
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#0e1015';
+    ctx.fillRect(0, 0, 256, 72);
+    ctx.fillStyle = '#c8d2de';
+    ctx.font = 'italic 700 38px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('quattro', 128, 48);
+  }
+  return finalizeTexture(c, { srgb: true, wrap: THREE.ClampToEdgeWrapping });
+}
+
+// Smooth 84-segment D-shaped flat-bottom Audi R8 perforated Nappa leather rim with 10-and-2 thumb bolsters!
+function buildFlatBottomR8RimGeometry(majorSegs = 84, minorSegs = 20) {
+  const R = 0.156;
+  const ringPts = [];
+
+  for (let i = 0; i < majorSegs; i++) {
+    const theta = (i / majorSegs) * Math.PI * 2;
+    const cx = Math.cos(theta);
+    const sy = Math.sin(theta);
+
+    let x = cx * R;
+    let y = sy * R;
+
+    // Authentic Audi R8 flat-bottom contour along lower arc
+    if (sy < -0.74) {
+      const flatBlend = Math.min(1, (-sy - 0.74) / 0.26);
+      const s = flatBlend * flatBlend * (3 - 2 * flatBlend);
+      y = y * (1 - s * 0.14) - 0.139 * (s * 0.14);
+      y = Math.max(-0.141, y);
+    }
+    ringPts.push(new THREE.Vector3(x, y, 0));
+  }
+
+  const curve = new THREE.CatmullRomCurve3(ringPts, true, 'centripetal');
+  const frames = curve.computeFrenetFrames(majorSegs, true);
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const pt = new THREE.Vector3();
+
+  for (let i = 0; i <= majorSegs; i++) {
+    const t = i / majorSegs;
+    const idx = i % majorSegs;
+    curve.getPointAt(t % 1, pt);
+    const angle = Math.atan2(pt.y, pt.x);
+
+    // Ergonomic sculpted 10-and-2 & 4-and-8 sport thumb contours matching real R8 4S photo
+    const bolsterUL = Math.exp(-Math.pow(angle - 2.50, 2) / 0.055);
+    const bolsterUR = Math.exp(-Math.pow(angle - 0.64, 2) / 0.055);
+    const bolsterLL = Math.exp(-Math.pow(angle + 2.48, 2) / 0.07);
+    const bolsterLR = Math.exp(-Math.pow(angle + 0.66, 2) / 0.07);
+    const bolster = (bolsterUL + bolsterUR) * 0.0026 + (bolsterLL + bolsterLR) * 0.0014;
+
+    const rRadial = 0.0176 + bolster;
+    const rDepth = 0.0196 + bolster * 0.5;
+    const N = frames.normals[idx];
+    const B = frames.binormals[idx];
+
+    for (let j = 0; j <= minorSegs; j++) {
+      const phi = (j / minorSegs) * Math.PI * 2;
+      const cp = Math.cos(phi);
+      const sp = Math.sin(phi);
+      const px = pt.x + cp * rRadial * N.x + sp * rDepth * B.x;
+      const py = pt.y + cp * rRadial * N.y + sp * rDepth * B.y;
+      const pz = pt.z + cp * rRadial * N.z + sp * rDepth * B.z;
+      positions.push(px, py, pz);
+      uvs.push(t * 14, (j / minorSegs) * 2.2);
+    }
+  }
+
+  const stride = minorSegs + 1;
+  for (let i = 0; i < majorSegs; i++) {
+    for (let j = 0; j < minorSegs; j++) {
+      const a = i * stride + j;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export function buildHighPolyR8SteeringWheel() {
+  const wheel = new THREE.Group();
+  wheel.name = 'r8_highpoly_steering_wheel';
+
+  const perfLeatherTex = loadR8PhotoTex('perf_leather.png', { repeat: [1, 1], srgb: true });
+  const perfLeatherMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_sw_perf_leather',
+    color: 0xd8dce2,
+    map: perfLeatherTex,
+    normalMap: getPerfLeatherNormalMap(),
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.72,
+    metalness: 0.04,
+    envMapIntensity: 0.42,
+  });
+
+  const hubSideLeatherMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_sw_leather_side',
+    color: 0x1b1e25,
+    map: getMerinoLeatherTexture(),
+    normalMap: getLeatherNormalMap(),
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughness: 0.62,
+    metalness: 0.04,
+    envMapIntensity: 0.50,
+  });
+
+  const darkSatinMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_sw_dark_satin',
+    color: 0x14171e,
+    roughness: 0.48,
+    metalness: 0.18,
+    envMapIntensity: 0.55,
+  });
+
+  // Realistic dark-satin brushed Audi aluminum (reflects realistically without glowing neon white!)
+  const satinAluMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_sw_satin_alu',
+    color: 0xaeb6c2,
+    map: getBrushedAluTexture(),
+    roughness: 0.28,
+    metalness: 0.86,
+    envMapIntensity: 1.05,
+  });
+
+  const darkChromeMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_sw_dark_chrome',
+    color: 0xc2ccd8,
+    roughness: 0.16,
+    metalness: 0.92,
+    envMapIntensity: 1.15,
+  });
+
+  // 1. Silky-smooth 84-segment flat-bottom real perforated Nappa leather rim
+  wheel.add(new THREE.Mesh(buildFlatBottomR8RimGeometry(84, 20), perfLeatherMat));
+
+  // 2. Smooth 48-segment round domed Fine Nappa leather airbag hub positioned at real-world y = -0.011m!
+  //    (Opens up the upper steering-wheel window so the 12.3" Virtual Cockpit is wide & unobstructed!)
+  const hubY = -0.011;
+  const lathePts = [
+    new THREE.Vector2(0.036, -0.044),
+    new THREE.Vector2(0.053, -0.026),
+    new THREE.Vector2(0.059, -0.006),
+    new THREE.Vector2(0.058, 0.016),
+    new THREE.Vector2(0.0555, 0.0262),
+    new THREE.Vector2(0.049, 0.0306),
+    new THREE.Vector2(0.001, 0.0328),
+  ];
+  const hubGeo = new THREE.LatheGeometry(lathePts, 48);
+  hubGeo.rotateX(Math.PI / 2);
+  const hubMesh = new THREE.Mesh(hubGeo, hubSideLeatherMat);
+  hubMesh.position.y = hubY;
+  wheel.add(hubMesh);
+
+  // Real photographed Audi R8 Fine Nappa stitched airbag front face (gently domed onto the cushion with zero lip!)
+  const airbagTex = loadR8PhotoTex('airbag_hub.png');
+  const airbagFaceMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_sw_airbag_photo',
+    color: 0xdfe3ea,
+    map: airbagTex,
+    normalMap: getLeatherNormalMap(),
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness: 0.48,
+    metalness: 0.12,
+    envMapIntensity: 0.65,
+    transparent: true,
+    alphaTest: 0.25,
+  });
+  // Build a smooth 4-ring domed disc so the stitched leather photo hugs the rounded airbag cushion with zero lip or clipping!
+  const domeRings = 4;
+  const domeSegs = 48;
+  const domeR = 0.0545;
+  const dPos = [0, 0, 0];
+  const dUv = [0.5, 0.5];
+  const dIdx = [];
+  for (let ir = 1; ir <= domeRings; ir++) {
+    const frac = ir / domeRings;
+    const rad = domeR * frac;
+    const dz = -0.0056 * frac * frac * frac * frac;
+    for (let is = 0; is < domeSegs; is++) {
+      const a = (is / domeSegs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      dPos.push(ca * rad, sa * rad, dz);
+      dUv.push(0.5 + 0.5 * frac * ca, 0.5 + 0.5 * frac * sa);
+    }
+  }
+  for (let is = 0; is < domeSegs; is++) {
+    const next = (is + 1) % domeSegs;
+    dIdx.push(0, 1 + is, 1 + next);
+  }
+  for (let ir = 1; ir < domeRings; ir++) {
+    const r0 = 1 + (ir - 1) * domeSegs;
+    const r1 = 1 + ir * domeSegs;
+    for (let is = 0; is < domeSegs; is++) {
+      const next = (is + 1) % domeSegs;
+      dIdx.push(r0 + is, r1 + is, r1 + next, r0 + is, r1 + next, r0 + next);
+    }
+  }
+  const airbagFaceGeo = new THREE.BufferGeometry();
+  airbagFaceGeo.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
+  airbagFaceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(dUv, 2));
+  airbagFaceGeo.setIndex(dIdx);
+  airbagFaceGeo.computeVertexNormals();
+  airbagFaceGeo.computeBoundingSphere();
+
+  const airbagFace = new THREE.Mesh(airbagFaceGeo, airbagFaceMat);
+  airbagFace.position.set(0, hubY, 0.0338);
+  wheel.add(airbagFace);
+
+  // Subtle physical metallic trim bezel kissing the photo's chrome inner ring so real cabin light catches it
+  const hubRing = new THREE.Mesh(new THREE.TorusGeometry(0.0392, 0.0013, 10, 48), darkChromeMat);
+  hubRing.position.set(0, hubY, 0.0324);
+  wheel.add(hubRing);
+
+  // 3. Sculpted Aerodynamic Left & Right Wing Spokes + Real Photographed Audi Multifunction Button Clusters!
+  const buildRealWingSpoke = (side) => {
+    const s = side;
+    // Exact tapered swept-wing shape matching Audi_R8_4S_Cockpit.JPG
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(s * 0.054, 0.022);
+    wingShape.lineTo(s * 0.126, 0.014);
+    wingShape.quadraticCurveTo(s * 0.146, 0.002, s * 0.144, -0.020);
+    wingShape.quadraticCurveTo(s * 0.140, -0.032, s * 0.124, -0.031);
+    wingShape.lineTo(s * 0.052, -0.027);
+    wingShape.closePath();
+
+    // Slim brushed-aluminum wing backframe peeking cleanly along the curved perimeter
+    const frameGeo = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.015,
+      bevelEnabled: true,
+      bevelThickness: 0.0024,
+      bevelSize: 0.0022,
+      bevelSegments: 4,
+    });
+    const frameMesh = new THREE.Mesh(frameGeo, satinAluMat);
+    frameMesh.position.z = -0.007;
+    wheel.add(frameMesh);
+
+    // Recessed dark-satin inner switch body
+    const bodyGeo = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.016,
+      bevelEnabled: true,
+      bevelThickness: 0.0020,
+      bevelSize: 0.0005,
+      bevelSegments: 3,
+    });
+    const bodyMesh = new THREE.Mesh(bodyGeo, darkSatinMat);
+    bodyMesh.position.z = -0.004;
+    wheel.add(bodyMesh);
+
+    // Real photographed Audi wing button cluster (alpha-masked to exact wing silhouette, subtle backlit glow!)
+    const podTex = loadR8PhotoTex(s < 0 ? 'btn_left.png' : 'btn_right.png');
+    const podMat = new THREE.MeshStandardMaterial({
+      name: s < 0 ? 'r8_hp_sw_pod_left' : 'r8_hp_sw_pod_right',
+      color: 0xe6eaf2,
+      map: podTex,
+      emissive: 0xd0dfff,
+      emissiveMap: podTex,
+      emissiveIntensity: 0.18,
+      roughness: 0.46,
+      metalness: 0.10,
+      envMapIntensity: 0.52,
+      transparent: true,
+      alphaTest: 0.25,
+    });
+    const podFace = new THREE.Mesh(new THREE.PlaneGeometry(0.088, 0.054), podMat);
+    podFace.position.set(s * 0.097, -0.005, 0.0148);
+    wheel.add(podFace);
+  };
+  buildRealWingSpoke(-1);
+  buildRealWingSpoke(+1);
+
+  // 4. Continuous Sculpted Curved Brushed-Aluminum Lower V-Spoke Yoke (single ExtrudeGeometry with center cutout!)
+  const yokeOuter = new THREE.Shape();
+  yokeOuter.moveTo(-0.044, -0.052);
+  yokeOuter.lineTo(-0.029, -0.126);
+  yokeOuter.quadraticCurveTo(-0.026, -0.138, -0.014, -0.138);
+  yokeOuter.lineTo(0.014, -0.138);
+  yokeOuter.quadraticCurveTo(0.026, -0.138, 0.029, -0.126);
+  yokeOuter.lineTo(0.044, -0.052);
+  yokeOuter.lineTo(0.033, -0.050);
+  yokeOuter.lineTo(0.020, -0.114);
+  yokeOuter.quadraticCurveTo(0.018, -0.120, 0.010, -0.120);
+  yokeOuter.lineTo(-0.010, -0.120);
+  yokeOuter.quadraticCurveTo(-0.018, -0.120, -0.020, -0.114);
+  yokeOuter.lineTo(-0.033, -0.050);
+  yokeOuter.closePath();
+
+  const yokeGeo = new THREE.ExtrudeGeometry(yokeOuter, {
+    depth: 0.013,
+    bevelEnabled: true,
+    bevelThickness: 0.0022,
+    bevelSize: 0.0018,
+    bevelSegments: 4,
+  });
+  const yokeMesh = new THREE.Mesh(yokeGeo, satinAluMat);
+  yokeMesh.position.z = -0.005;
+  wheel.add(yokeMesh);
+
+  // Recessed dark badge pocket + REAL studio-macro photographed brushed-chrome R8 red-rhombus emblem!
+  const badgePocket = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.016, 0.004), darkSatinMat);
+  badgePocket.position.set(0, -0.129, 0.009);
+  wheel.add(badgePocket);
+
+  const r8BadgeTex = loadR8PhotoTex('r8_badge.png');
+  const r8BadgeMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_sw_r8badge',
+    color: 0xffffff,
+    map: r8BadgeTex,
+    emissive: 0xffffff,
+    emissiveMap: r8BadgeTex,
+    emissiveIntensity: 0.14,
+    roughness: 0.28,
+    metalness: 0.22,
+  });
+  const badgePlate = new THREE.Mesh(new THREE.PlaneGeometry(0.035, 0.014), r8BadgeMat);
+  badgePlate.position.set(0, -0.129, 0.0114);
+  wheel.add(badgePlate);
+
+  // 5. All 4 Iconic 36-Segment Machined Satellite Controls using REAL photographed button faces!
+  const addRealSatellite = (x, y, z, radius, depth, texFile, emHex, emInt) => {
+    const pod = new THREE.Group();
+    pod.position.set(x, y, z);
+
+    const barrelGeo = new THREE.CylinderGeometry(radius * 0.96, radius * 1.05, depth, 36);
+    barrelGeo.rotateX(Math.PI / 2);
+    pod.add(new THREE.Mesh(barrelGeo, darkSatinMat));
+
+    // Machined brushed-chrome outer bezel collar
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.95, 0.0016, 10, 36), darkChromeMat);
+    bezel.position.z = depth * 0.5;
+    pod.add(bezel);
+
+    const tex = loadR8PhotoTex(texFile);
+    const faceMat = new THREE.MeshStandardMaterial({
+      name: `r8_hp_sw_${texFile.replace('.png', '')}`,
+      color: 0xffffff,
+      map: tex,
+      emissive: new THREE.Color(emHex),
+      emissiveMap: tex,
+      emissiveIntensity: emInt,
+      roughness: 0.34,
+      metalness: 0.08,
+      transparent: true,
+      alphaTest: 0.2,
+    });
+    const face = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.90, 36), faceMat);
+    face.position.z = depth * 0.5 + 0.0007;
+    pod.add(face);
+    wheel.add(pod);
+  };
+
+  // Exact positions measured from Audi_R8_4S_Cockpit.JPG!
+  addRealSatellite(0.073, -0.044, 0.016, 0.0150, 0.014, 'btn_start.png', 0xff2238, 0.32);
+  addRealSatellite(-0.073, -0.045, 0.016, 0.0150, 0.014, 'btn_drive.png', 0xc8daff, 0.18);
+  addRealSatellite(-0.058, -0.078, 0.012, 0.0112, 0.012, 'btn_perf.png', 0xc8daff, 0.16);
+  addRealSatellite(0.058, -0.077, 0.012, 0.0112, 0.012, 'btn_exhaust.png', 0xc8daff, 0.16);
+
+  // 6. Sculpted Curved Satin-Aluminum Shift Paddles peeking neatly above the inner wings (matches Photo 1 & 4S!)
+  const paddleShape = new THREE.Shape();
+  paddleShape.moveTo(0, -0.016);
+  paddleShape.lineTo(0.024, -0.020);
+  paddleShape.quadraticCurveTo(0.032, 0.012, 0.020, 0.048);
+  paddleShape.quadraticCurveTo(0.008, 0.052, 0.002, 0.036);
+  paddleShape.closePath();
+  const paddleGeo = new THREE.ExtrudeGeometry(paddleShape, {
+    depth: 0.004,
+    bevelEnabled: true,
+    bevelThickness: 0.0014,
+    bevelSize: 0.0014,
+    bevelSegments: 3,
+  });
+  const padR = new THREE.Mesh(paddleGeo, satinAluMat);
+  padR.position.set(0.076, 0.016, -0.024);
+  padR.rotation.y = -0.18;
+  wheel.add(padR);
+
+  const padL = new THREE.Mesh(paddleGeo, satinAluMat);
+  padL.scale.x = -1;
+  padL.position.set(-0.076, 0.016, -0.024);
+  padL.rotation.y = 0.18;
+  wheel.add(padL);
+
+  // Bake static parts by material for lean mobile draw calls (only ~11 merged meshes total!)
+  bakeMeshesByMaterial(wheel);
+  return wheel;
+}
+
+// ============================================================================
+// 2b. Steering Wheel Hero Extras (M4 CSL 12-o'clock red center stripe)
 // ============================================================================
 export function attachSteeringWheelExtras(carId, swSpin) {
   if (carId !== 'm4csl' || !swSpin) return null;
@@ -1327,6 +2076,675 @@ export function attachM4CSLCurvedDisplay(bodyGroup) {
       const tcsKey = physicsState.tcsEnabled !== false ? 1 : 0;
       const brkKey = physicsState.brake > 0.08 ? 1 : 0;
       const key = `${sp}|${rpmBucket}|${gearKey}|${tcsKey}|${brkKey}`;
+      if (key === lastKey && rpmBucket < 38) return;
+      lastDrawMs = nowMs;
+      lastKey = key;
+      renderTelemetry(physicsState);
+    },
+  };
+}
+
+// ============================================================================
+// 3b. Live 12.3" Audi Virtual Cockpit (R8 V10 Performance Monoposto Cluster!)
+//     Matches Photos 1, 2 & 3: central sweeping 0-10 x1000 RPM V10 tachometer,
+//     bold center gear box + digital km/h, shift lights, G-meter, Power/Torque!
+// ============================================================================
+
+function buildR8VirtualCockpitBackdrop(w, h) {
+  const c = createCanvas2D(w, h);
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  // Jet-black Audi OLED base
+  ctx.fillStyle = '#030508';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle Audi Virtual Cockpit dark-gunmetal trapezoidal frame gradient
+  const bg = ctx.createRadialGradient(w * 0.5, h * 0.52, 24, w * 0.5, h * 0.52, w * 0.48);
+  bg.addColorStop(0.0, '#0b1019');
+  bg.addColorStop(0.58, '#060910');
+  bg.addColorStop(1.0, '#020306');
+  ctx.fillStyle = bg;
+  ctx.fillRect(10, 10, w - 20, h - 20);
+
+  // Crisp top Virtual Cockpit header bar (status + time + Performance mode)
+  ctx.strokeStyle = 'rgba(205, 220, 240, 0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(42, 42);
+  ctx.lineTo(w - 42, 42);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(220, 232, 248, 0.84)';
+  ctx.font = '700 16px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('19:01', 54, 33);
+  ctx.fillStyle = '#e62236';
+  ctx.fillText('PERFORMANCE', 130, 33);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(208, 222, 242, 0.80)';
+  ctx.fillText('QUATTRO  •  5.2 V10 FSI', w - 54, 33);
+
+  // ---- CENTRAL GIANT V10 TACHOMETER DIAL RING (0..10 x1000 RPM) ----
+  const cx = w * 0.5;
+  const cy = h * 0.56;
+  const radOuter = 136;
+
+  // Subtle crimson halo around central V10 dial
+  const dialGlow = ctx.createRadialGradient(cx, cy, radOuter * 0.55, cx, cy, radOuter + 24);
+  dialGlow.addColorStop(0.0, 'rgba(225, 26, 46, 0.0)');
+  dialGlow.addColorStop(0.75, 'rgba(215, 24, 44, 0.16)');
+  dialGlow.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = dialGlow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radOuter + 24, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer metallic chrome-silver bezel arc
+  ctx.strokeStyle = 'rgba(210, 222, 238, 0.38)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radOuter, Math.PI * 0.74, Math.PI * 2.26);
+  ctx.stroke();
+
+  // Inner dark metallic dial face
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.92)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, radOuter - 18, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Redline zone arc (8.5 .. 10.0 x1000 RPM!)
+  const startA = Math.PI * 0.76;
+  const sweepA = Math.PI * 1.48;
+  const redStartA = startA + sweepA * 0.84;
+  ctx.strokeStyle = '#e81c30';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radOuter - 10, redStartA, startA + sweepA);
+  ctx.stroke();
+
+  // Crisp radial ticks & 0..10 RPM numerals around perimeter (matching Photo 1!)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i <= 20; i++) {
+    const frac = i / 20;
+    const a = startA + frac * sweepA;
+    const isMajor = i % 2 === 0;
+    const r0 = radOuter - (isMajor ? 22 : 15);
+    const r1 = radOuter - 4;
+    ctx.strokeStyle = frac >= 0.84 ? '#ff2c42' : isMajor ? '#eef4ff' : 'rgba(180,196,220,0.45)';
+    ctx.lineWidth = isMajor ? 2.6 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+
+    if (isMajor) {
+      const num = i / 2;
+      const rTxt = radOuter - 36;
+      ctx.fillStyle = num >= 9 ? '#ff2a40' : '#eef5ff';
+      ctx.font = num >= 9 ? '800 18px "Segoe UI", Arial, sans-serif' : '700 17px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(String(num), cx + Math.cos(a) * rTxt, cy + Math.sin(a) * rTxt);
+    }
+  }
+  ctx.textBaseline = 'alphabetic';
+
+  // Iconic Audi Sport red rhombus + R8 badge at upper inner center of tach (matching Photo 3!)
+  ctx.fillStyle = '#e41c30';
+  ctx.beginPath();
+  ctx.moveTo(cx - 26, cy - 58);
+  ctx.lineTo(cx - 19, cy - 76);
+  ctx.lineTo(cx - 12, cy - 76);
+  ctx.lineTo(cx - 19, cy - 58);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'italic 900 18px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('R8', cx - 10, cy - 60);
+
+  // ---- LEFT WING STATIC FRAME: G-METER & TELEMETRY (matching Photo 1!) ----
+  const gx = 196;
+  const gy = h * 0.56;
+  ctx.strokeStyle = 'rgba(205, 220, 240, 0.25)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(gx, gy, 74, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(205, 220, 240, 0.14)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(gx, gy, 42, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(gx - 74, gy);
+  ctx.lineTo(gx + 74, gy);
+  ctx.moveTo(gx, gy - 74);
+  ctx.lineTo(gx, gy + 74);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(195, 212, 238, 0.78)';
+  ctx.font = '700 13px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('G-METER', gx, gy - 88);
+
+  // ---- RIGHT WING STATIC FRAME: AUTHENTIC CIRCULAR POWER & TORQUE MINI-DIALS (exact Photo 1!) ----
+  const pCx = w - 252;
+  const tCx = w - 132;
+  const mCy = h * 0.56;
+  const mRad = 48;
+  for (const [mcx, title, unit] of [[pCx, 'POWER', 'PS'], [tCx, 'TORQUE', 'Nm']]) {
+    ctx.strokeStyle = 'rgba(205, 220, 240, 0.24)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(mcx, mCy, mRad, Math.PI * 0.78, Math.PI * 2.22);
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(195, 212, 238, 0.80)';
+    ctx.font = '700 12px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(title, mcx, mCy - 60);
+    ctx.fillStyle = 'rgba(160, 180, 210, 0.72)';
+    ctx.font = '600 11px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(unit, mcx, mCy + 24);
+  }
+
+  // Far-left Coolant Temp & Far-right Fuel vertical LED segment strips (exact Photo 3!)
+  for (let s = 0; s < 8; s++) {
+    const sy = 104 + s * 22;
+    ctx.fillStyle = s === 0 ? 'rgba(235, 34, 56, 0.75)' : s >= 4 ? 'rgba(220, 235, 255, 0.65)' : 'rgba(140, 165, 200, 0.16)';
+    ctx.fillRect(26, sy, 8, 14);
+    ctx.fillStyle = s >= 2 ? 'rgba(220, 235, 255, 0.68)' : 'rgba(140, 165, 200, 0.16)';
+    ctx.fillRect(w - 34, sy, 8, 14);
+  }
+
+  // Bottom bar strip (Temp / Odometer / Fuel)
+  ctx.strokeStyle = 'rgba(205, 220, 240, 0.14)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(42, h - 38);
+  ctx.lineTo(w - 42, h - 38);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(185, 202, 228, 0.75)';
+  ctx.font = '600 14px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('OIL 96°C', 56, h - 16);
+  ctx.textAlign = 'right';
+  ctx.fillText('22.5°C', w - 56, h - 16);
+
+  return c;
+}
+
+// Build an arch-topped curved screen geometry that follows the Audi R8 monoposto hood contour cleanly!
+function buildArchedCockpitPanelGeometry(xLeft, xRight, yBottom, yTopFn, segsX, zCurveFn, topTiltDz = -0.010) {
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  const dx = xRight - xLeft;
+
+  for (let iy = 0; iy <= 1; iy++) {
+    const v = iy;
+    const zTilt = (v - 0.5) * topTiltDz;
+    for (let ix = 0; ix <= segsX; ix++) {
+      const u = ix / segsX;
+      const x = xLeft + u * dx;
+      const yTop = yTopFn(u);
+      const y = yBottom + v * (yTop - yBottom);
+      const z = zCurveFn(u) + zTilt;
+      positions.push(x, y, z);
+      uvs.push(u, v);
+
+      const eps = 0.01;
+      const zPrev = zCurveFn(Math.max(0, u - eps));
+      const zNext = zCurveFn(Math.min(1, u + eps));
+      const tx = dx * (Math.min(1, u + eps) - Math.max(0, u - eps));
+      const tz = zNext - zPrev;
+      const nx = -tz;
+      const ny = -(topTiltDz / Math.max(0.05, yTop - yBottom)) * tx;
+      const nz = tx;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      normals.push(nx / nl, ny / nl, nz / nl);
+    }
+  }
+
+  const row = segsX + 1;
+  for (let ix = 0; ix < segsX; ix++) {
+    const a = ix;
+    const b = ix + 1;
+    const c = row + ix;
+    const d = row + ix + 1;
+    indices.push(a, b, c, b, d, c);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export function attachR8VirtualCockpit(bodyGroup) {
+  if (!bodyGroup) return null;
+
+  const W = 1024;
+  const H = 360;
+  const staticBackdrop = buildR8VirtualCockpitBackdrop(W, H);
+  const liveCanvas = createCanvas2D(W, H);
+  const ctx = liveCanvas.getContext('2d');
+  if (ctx) ctx.drawImage(staticBackdrop, 0, 0);
+
+  const screenTex = new THREE.CanvasTexture(liveCanvas);
+  screenTex.colorSpace = THREE.SRGBColorSpace;
+  screenTex.anisotropy = Math.min(8, PERF.maxAnisotropy || 4);
+  screenTex.minFilter = THREE.LinearFilter;
+  screenTex.magFilter = THREE.LinearFilter;
+
+  // Measured exact monoposto arch contour in 2019_audi_r8_v10_performance_quattro.glb:
+  // Arch slopes cleanly from y = 0.872 at center down to y = 0.826 at outer edges (100% tucked inside hood!)
+  const xLeft = -0.494;
+  const xRight = -0.222;
+  const yBottom = 0.764;
+  const yTopArch = (u) => {
+    const d = (u - 0.5) * 2;
+    return 0.870 - 0.046 * d * d;
+  };
+  const zCurve = (u) => -0.584 + 0.012 * (u - 0.5) * (u - 0.5);
+
+  const group = new THREE.Group();
+  group.name = 'r8_virtual_cockpit';
+
+  // Slim dark recessed bezel tucked cleanly behind active OLED surface following exact hood arch
+  const bezelGeo = buildArchedCockpitPanelGeometry(
+    xLeft - 0.006,
+    xRight + 0.006,
+    yBottom - 0.005,
+    (u) => yTopArch(u) + 0.005,
+    16,
+    (u) => zCurve(u) - 0.003,
+    -0.010
+  );
+  const bezelMat = new THREE.MeshStandardMaterial({
+    name: 'r8_virtual_cockpit_bezel',
+    color: 0x0b0e14,
+    roughness: 0.22,
+    metalness: 0.52,
+    envMapIntensity: 1.35,
+  });
+  group.add(new THREE.Mesh(bezelGeo, bezelMat));
+
+  // Active self-lit 12.3" OLED Audi Virtual Cockpit screen surface
+  const screenGeo = buildArchedCockpitPanelGeometry(xLeft, xRight, yBottom, yTopArch, 16, zCurve, -0.010);
+  const screenMat = new THREE.MeshBasicMaterial({
+    name: 'r8_virtual_cockpit_oled',
+    map: screenTex,
+    color: 0xf6f9ff,
+    toneMapped: false,
+  });
+  group.add(new THREE.Mesh(screenGeo, screenMat));
+
+  // ---- PHOTOREALISTIC COCKPIT HARDWARE (Teardrop Jet-Turbine Climate Dials, Flush Carbon Vents, Stalks & Monoposto Trim!) ----
+  const hwGroup = new THREE.Group();
+  hwGroup.name = 'r8_highpoly_cockpit_hardware';
+
+  const satinAluMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_dash_alu',
+    color: 0xaeb7c4,
+    map: getBrushedAluTexture(),
+    roughness: 0.28,
+    metalness: 0.86,
+    envMapIntensity: 1.05,
+  });
+  const darkChromeMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_dash_chrome',
+    color: 0xc0cad6,
+    roughness: 0.16,
+    metalness: 0.92,
+    envMapIntensity: 1.18,
+  });
+  const darkHousingMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_dash_housing',
+    color: 0x10131a,
+    roughness: 0.48,
+    metalness: 0.18,
+    envMapIntensity: 0.45,
+  });
+  const carbonTex = getCarbonFiberTextures();
+  const dashCarbonMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_dash_carbon',
+    color: 0xffffff,
+    map: carbonTex.map,
+    roughnessMap: carbonTex.roughnessMap,
+    normalMap: getCarbonNormalMap(),
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.24,
+    metalness: 0.22,
+    envMapIntensity: 1.08,
+  });
+
+  // 1. Sleek Dark-Chrome Inner Arch Trim Rib framing the Virtual Cockpit monoposto (matches Photos 1 & 3!)
+  const archPts = [];
+  for (let i = 0; i <= 28; i++) {
+    const u = i / 28;
+    const ax = xLeft - 0.004 + u * (xRight - xLeft + 0.008);
+    const ay = yTopArch(u) + 0.003;
+    const az = zCurve(u) - 0.002;
+    archPts.push(new THREE.Vector3(ax, ay, az));
+  }
+  const archRibGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 30, 0.0028, 8, false);
+  hwGroup.add(new THREE.Mesh(archRibGeo, darkChromeMat));
+
+  // Steering Column Turn-Signal & Wiper Stalks peeking realistically behind 9 & 3 spokes (matches Audi_R8_4S_Cockpit.JPG!)
+  const stalkGeo = new THREE.CapsuleGeometry(0.0072, 0.088, 6, 12);
+  stalkGeo.rotateZ(Math.PI / 2);
+  const stalkL = new THREE.Mesh(stalkGeo, darkHousingMat);
+  stalkL.position.set(-0.462, 0.770, -0.455);
+  stalkL.rotation.set(0, 0.16, -0.08);
+  hwGroup.add(stalkL);
+  const stalkR = new THREE.Mesh(stalkGeo, darkHousingMat);
+  stalkR.position.set(-0.254, 0.770, -0.455);
+  stalkR.rotation.set(0, -0.16, 0.08);
+  hwGroup.add(stalkR);
+
+  // 2. Three Authentic Sculpted Audi R8 Teardrop Jet-Turbine Climate Nacelles (NO bulky rectangular box!)
+  //    Uses REAL photographed OLED dial faces (climate_left.png, climate_center.png 22.5 AUTO, climate_right.png)!
+  // Subtle recessed dark cove seamlessly sealing the culled hex area flush with the dashboard
+  const recessPatch = new THREE.Mesh(new THREE.PlaneGeometry(0.236, 0.092), darkHousingMat);
+  recessPatch.position.set(0.018, 0.650, -0.514);
+  recessPatch.rotation.y = -0.108;
+  hwGroup.add(recessPatch);
+
+  // Sculpted teardrop chin shape matching Photo 3 & Audi_R8_4S_Cockpit.JPG right edge
+  const chinShape = new THREE.Shape();
+  chinShape.moveTo(-0.017, 0.0);
+  chinShape.lineTo(-0.011, -0.032);
+  chinShape.quadraticCurveTo(0.0, -0.039, 0.011, -0.032);
+  chinShape.lineTo(0.017, 0.0);
+  chinShape.closePath();
+  const chinBezelGeo = new THREE.ExtrudeGeometry(chinShape, {
+    depth: 0.022,
+    bevelEnabled: true,
+    bevelThickness: 0.0018,
+    bevelSize: 0.0016,
+    bevelSegments: 3,
+  });
+  const chinBodyGeo = new THREE.ExtrudeGeometry(chinShape, {
+    depth: 0.024,
+    bevelEnabled: true,
+    bevelThickness: 0.0014,
+    bevelSize: 0.0002,
+    bevelSegments: 2,
+  });
+
+  const dialConfigs = [
+    { x: -0.056, y: 0.658, z: -0.494, texFile: 'climate_left.png' },
+    { x: 0.018, y: 0.658, z: -0.486, texFile: 'climate_center.png' },
+    { x: 0.092, y: 0.658, z: -0.478, texFile: 'climate_right.png' },
+  ];
+  for (let i = 0; i < dialConfigs.length; i++) {
+    const dc = dialConfigs[i];
+    const dial = new THREE.Group();
+    dial.position.set(dc.x, dc.y, dc.z);
+    dial.rotation.set(0.08, -0.108, 0);
+
+    // Sculpted chrome-rimmed teardrop lower chin housing the recessed climate toggle (exact Photo 3!)
+    const chinTrim = new THREE.Mesh(chinBezelGeo, darkChromeMat);
+    chinTrim.position.set(0, -0.002, -0.016);
+    dial.add(chinTrim);
+    const chinInner = new THREE.Mesh(chinBodyGeo, darkHousingMat);
+    chinInner.position.set(0, -0.002, -0.015);
+    dial.add(chinInner);
+
+    // Smooth 36-segment cylindrical jet-turbine housing barrel
+    const barrelGeo = new THREE.CylinderGeometry(0.0222, 0.0245, 0.034, 36);
+    barrelGeo.rotateX(Math.PI / 2);
+    dial.add(new THREE.Mesh(barrelGeo, darkHousingMat));
+
+    // Machined brushed-titanium outer knurled bezel ring (realistic metallic sheen!)
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.0218, 0.0024, 12, 36), satinAluMat);
+    outerRing.position.z = 0.0162;
+    dial.add(outerRing);
+
+    // Real photographed Audi OLED climate display center face!
+    const dTex = loadR8PhotoTex(dc.texFile);
+    const dMat = new THREE.MeshBasicMaterial({
+      name: `r8_hp_${dc.texFile.replace('.png', '')}`,
+      map: dTex,
+      color: 0xeaf2ff,
+      transparent: true,
+      alphaTest: 0.2,
+      toneMapped: false,
+    });
+    const dFace = new THREE.Mesh(new THREE.CircleGeometry(0.0192, 36), dMat);
+    dFace.position.z = 0.0178;
+    dial.add(dFace);
+
+    hwGroup.add(dial);
+  }
+
+  // 3. Flush-Inset Recessed Slanted Carbon Fiber Center Air Vent (matches Photo 3 — ZERO floating box!)
+  const ventGroup = new THREE.Group();
+  ventGroup.position.set(0.022, 0.752, -0.506);
+  ventGroup.rotation.set(-0.32, -0.108, 0);
+
+  const vW = 0.214;
+  const vH = 0.056;
+  const vT = 0.007;
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(vW, vT, 0.008), dashCarbonMat);
+  topBar.position.set(0, vH * 0.5, 0);
+  const botBar = new THREE.Mesh(new THREE.BoxGeometry(vW, vT, 0.008), dashCarbonMat);
+  botBar.position.set(0, -vH * 0.5, 0);
+  const leftBar = new THREE.Mesh(new THREE.BoxGeometry(vT, vH, 0.008), dashCarbonMat);
+  leftBar.position.set(-vW * 0.5, 0, 0);
+  const rightBar = new THREE.Mesh(new THREE.BoxGeometry(vT, vH, 0.008), dashCarbonMat);
+  rightBar.position.set(vW * 0.5, 0, 0);
+  const midDivider = new THREE.Mesh(new THREE.BoxGeometry(0.016, vH - 0.006, 0.009), darkHousingMat);
+  const ventBack = new THREE.Mesh(new THREE.PlaneGeometry(vW - 0.008, vH - 0.008), darkHousingMat);
+  ventBack.position.z = -0.004;
+  ventGroup.add(topBar, botBar, leftBar, rightBar, midDivider, ventBack);
+
+  // Ultra-thin recessed matte-black vertical louver slats + subtle dark-chrome mini slider accents
+  const finGeo = new THREE.BoxGeometry(0.0018, vH - 0.012, 0.009);
+  for (const fx of [-0.088, -0.068, -0.048, -0.028, 0.028, 0.048, 0.068, 0.088]) {
+    const fin = new THREE.Mesh(finGeo, darkHousingMat);
+    fin.position.set(fx, 0, 0.001);
+    ventGroup.add(fin);
+  }
+  const sliderGeo = new THREE.BoxGeometry(0.003, 0.010, 0.004);
+  const slL = new THREE.Mesh(sliderGeo, satinAluMat);
+  slL.position.set(-0.048, 0, 0.005);
+  const slR = new THREE.Mesh(sliderGeo, satinAluMat);
+  slR.position.set(0.048, 0, 0.005);
+  ventGroup.add(slL, slR);
+  hwGroup.add(ventGroup);
+
+  // 4. Crisp Dark-Chrome "quattro" Passenger Dash Plaque (flush on passenger dash)
+  const qTex = createR8QuattroPlaqueTexture();
+  const qMat = new THREE.MeshStandardMaterial({
+    name: 'r8_hp_quattro_badge',
+    color: 0xffffff,
+    map: qTex,
+    roughness: 0.30,
+    metalness: 0.45,
+  });
+  const qPlaque = new THREE.Mesh(new THREE.BoxGeometry(0.094, 0.019, 0.005), darkHousingMat);
+  qPlaque.position.set(0.266, 0.720, -0.491);
+  qPlaque.rotation.y = -0.14;
+  hwGroup.add(qPlaque);
+  const qFace = new THREE.Mesh(new THREE.PlaneGeometry(0.082, 0.014), qMat);
+  qFace.position.set(0.266, 0.720, -0.4882);
+  qFace.rotation.y = -0.14;
+  hwGroup.add(qFace);
+
+  bakeMeshesByMaterial(hwGroup);
+  group.add(hwGroup);
+
+  bodyGroup.add(group);
+
+  let lastDrawMs = -1;
+  let lastKey = '';
+
+  function renderTelemetry(state) {
+    if (!ctx) return;
+
+    const speedKmh = Math.max(0, Math.round(state ? state.speedKmh || 0 : 0));
+    const rpm = Math.max(0, Math.min(1, state ? state.rpm || 0 : 0.12));
+    const throttle = Math.max(0, Math.min(1, state ? state.throttle || 0 : 0));
+    const brake = Math.max(0, Math.min(1, state ? state.brake || 0 : 0));
+    const steer = Math.max(-1, Math.min(1, state ? state.steerAngle || 0 : 0));
+    const gearText =
+      state && state.inReverse
+        ? 'R'
+        : speedKmh < 1 && throttle < 0.05
+          ? 'P'
+          : String(state ? state.gear || 1 : 1);
+    const tcsOn = state ? state.tcsEnabled !== false : true;
+
+    ctx.drawImage(staticBackdrop, 0, 0);
+
+    const cx = W * 0.5;
+    const cy = H * 0.56;
+    const radOuter = 136;
+    const startA = Math.PI * 0.76;
+    const sweepA = Math.PI * 1.48;
+    // Scale normalized RPM [0..1] to V10 8,700 RPM on the 0..10 scale (0.87 * sweepA)
+    const rpmFrac = Math.min(0.95, 0.08 + rpm * 0.81);
+    const curA = startA + rpmFrac * sweepA;
+
+    // 1. Dynamic Illuminated Sweeping RPM Arc + Glowing Crimson Needle
+    ctx.strokeStyle = rpm > 0.88 ? '#ff1f38' : '#e62438';
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.arc(cx, cy, radOuter - 10, startA, curA);
+    ctx.stroke();
+
+    // Crisp bright glowing needle tip
+    ctx.strokeStyle = '#ff3248';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(curA) * (radOuter - 46), cy + Math.sin(curA) * (radOuter - 46));
+    ctx.lineTo(cx + Math.cos(curA) * (radOuter - 2), cy + Math.sin(curA) * (radOuter - 2));
+    ctx.stroke();
+
+    // 2. Audi Sport Top Shift-Light Bar inside upper tach crown (green -> amber -> flashing crimson!)
+    const ledCount = 10;
+    const litLeds = Math.round(Math.max(0, (rpm - 0.52) / 0.48) * ledCount);
+    const flash = rpm > 0.93 && ((Date.now() >> 6) & 1) === 0;
+    for (let i = 0; i < ledCount; i++) {
+      const lx = cx - 74 + i * 15;
+      const ly = 54;
+      let col = 'rgba(130, 150, 185, 0.18)';
+      if (i < litLeds) {
+        if (i < 5) col = '#2ae67c';
+        else if (i < 8) col = '#ffbe26';
+        else col = flash ? '#ffffff' : '#ff1e36';
+      }
+      ctx.fillStyle = col;
+      drawRoundedRect(ctx, lx, ly, 11, 7, 2);
+      ctx.fill();
+    }
+
+    // 3. Center Bold Audi Sport Gear Box + Crisp Digital Speed Readout (matching Photo 1!)
+    ctx.strokeStyle = rpm > 0.89 ? '#ff243a' : 'rgba(235, 34, 56, 0.85)';
+    ctx.lineWidth = 2.4;
+    ctx.fillStyle = 'rgba(18, 22, 32, 0.92)';
+    drawRoundedRect(ctx, cx - 32, cy - 42, 64, 52, 9);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = rpm > 0.90 ? '#ff344a' : '#ffffff';
+    ctx.font = '800 42px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(gearText, cx, cy - 2);
+
+    ctx.fillStyle = '#f2f7ff';
+    ctx.font = '700 40px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(String(speedKmh), cx, cy + 52);
+
+    ctx.fillStyle = 'rgba(175, 196, 226, 0.80)';
+    ctx.font = '600 13px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('km/h', cx, cy + 72);
+
+    // 4. Live Left G-Meter Dot & ESC/TCS Status
+    const gx = 196;
+    const gy = H * 0.56;
+    const gLat = Math.max(-1, Math.min(1, steer * Math.min(1, speedKmh / 140)));
+    const gLong = Math.max(-1, Math.min(1, brake * 0.95 - throttle * 0.65));
+    const dotX = gx + gLat * 54;
+    const dotY = gy + gLong * 54;
+
+    ctx.fillStyle = 'rgba(235, 34, 56, 0.35)';
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff2a40';
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 13px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = tcsOn ? '#38d896' : '#ff4658';
+    ctx.fillText(tcsOn ? 'ESC SPORT' : 'ESC OFF', gx, gy + 100);
+
+    // 5. Live Right Circular Audi Sport Power & Torque Mini-Dials (exact Photo 1!)
+    const pCx = W - 252;
+    const tCx = W - 132;
+    const mCy = H * 0.56;
+    const mRad = 48;
+    const mStartA = Math.PI * 0.78;
+    const mSweep = Math.PI * 1.44;
+    const powerFill = Math.max(0.05, Math.min(1, rpm * (0.35 + throttle * 0.65)));
+    const torqueFill = Math.max(0.06, Math.min(1, (0.25 + throttle * 0.75) * (0.45 + Math.sin(rpm * Math.PI * 0.85) * 0.55)));
+
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#ef2238';
+    ctx.beginPath();
+    ctx.arc(pCx, mCy, mRad, mStartA, mStartA + powerFill * mSweep);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#dce8ff';
+    ctx.beginPath();
+    ctx.arc(tCx, mCy, mRad, mStartA, mStartA + torqueFill * mSweep);
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 22px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(String(Math.round(powerFill * 620)), pCx, mCy + 4);
+    ctx.fillText(String(Math.round(torqueFill * 580)), tCx, mCy + 4);
+
+    // Live numeric RPM bottom-center
+    const rpmVal = Math.round(1100 + rpm * 7600);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = rpm > 0.88 ? '#ff384e' : 'rgba(206, 222, 248, 0.85)';
+    ctx.font = '700 14px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`${rpmVal} RPM`, cx, H - 16);
+
+    screenTex.needsUpdate = true;
+  }
+
+  renderTelemetry({ speedKmh: 0, rpm: 0.12, gear: 1, throttle: 0, brake: 0, steerAngle: 0, tcsEnabled: true });
+
+  return {
+    group,
+    update(physicsState, nowMs = performance.now()) {
+      if (!physicsState) return;
+      if (lastDrawMs >= 0 && nowMs - lastDrawMs < 48) return;
+      const sp = Math.round(physicsState.speedKmh || 0);
+      const rpmBucket = Math.round(Math.max(0, Math.min(1, physicsState.rpm || 0)) * 40);
+      const stBucket = Math.round((physicsState.steerAngle || 0) * 10);
+      const thrBucket = Math.round((physicsState.throttle || 0) * 10);
+      const brkBucket = Math.round((physicsState.brake || 0) * 10);
+      const gearKey = physicsState.inReverse ? 'R' : sp < 1 && physicsState.throttle < 0.05 ? 'P' : physicsState.gear || 1;
+      const tcsKey = physicsState.tcsEnabled !== false ? 1 : 0;
+      const key = `${sp}|${rpmBucket}|${stBucket}|${thrBucket}|${brkBucket}|${gearKey}|${tcsKey}`;
       if (key === lastKey && rpmBucket < 38) return;
       lastDrawMs = nowMs;
       lastKey = key;
