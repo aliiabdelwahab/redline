@@ -160,15 +160,14 @@ function enforceOfflineSession() {
         callback({ cancel: false });
         return;
       }
-      // Allow renderer multiplayer P2P signaling (PeerJS) & WebSocket connections ONLY
+      // Allow renderer multiplayer Supabase Realtime WebSocket connections ONLY
       // (all scripts, styles, textures, 3D models, and audio remain strictly local/offline)
       const isMultiplayerTransport =
         parsed.protocol === 'ws:' ||
         parsed.protocol === 'wss:' ||
         ((parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
           mpConnectTypes.has(details.resourceType) &&
-          (parsed.hostname === 'peerjs.com' ||
-            parsed.hostname.endsWith('.peerjs.com') ||
+          (parsed.hostname.endsWith('.supabase.co') ||
             parsed.pathname.includes('/matchmake') ||
             parsed.pathname.includes('/api/')));
       if (isMultiplayerTransport) {

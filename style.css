@@ -3426,6 +3426,55 @@ body {
     padding: 12px 14px;
   }
 
+  .mp-panel {
+    width: min(410px, 100%);
+    padding: 10px 13px;
+  }
+
+  .mp-title {
+    font-size: 19px;
+    margin-bottom: 7px;
+  }
+
+  .mp-view {
+    gap: 7px;
+  }
+
+  .mp-input {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+
+  .mp-code-input {
+    font-size: 20px;
+    padding: 7px 10px;
+  }
+
+  .mp-code-card {
+    padding: 8px 10px;
+    border-radius: 10px;
+  }
+
+  .mp-code-big {
+    font-size: 26px;
+  }
+
+  .mp-env-box,
+  .mp-roster-box {
+    padding: 7px 9px;
+    border-radius: 9px;
+  }
+
+  .mp-roster-list {
+    max-height: 82px;
+    gap: 4px;
+  }
+
+  .mp-roster-item {
+    padding: 4px 7px;
+    font-size: 10px;
+  }
+
   .pause-title,
   .crash-title {
     font-size: 22px;
