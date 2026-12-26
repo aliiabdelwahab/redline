@@ -1,0 +1,1474 @@
+import * as THREE from 'three';
+import { ROAD_HALF_WIDTH, GUARDRAIL_X } from './physics.js';
+import {
+  CIRCUIT_LENGTH,
+  HIGHWAY_ZONES,
+  TUNNEL_START,
+  TUNNEL_END,
+  wrapCircuitDistance,
+  projectHighwayPoint,
+  getZoneAt,
+  isInsideTunnelSpan,
+} from './highway.js';
+
+// ============================================================================
+// Redline 5-Zone Egyptian Expressway 3D World Builder & Per-Frame Updater
+// Dynamic curved road + barriers + flank terrain + Al-Azhar Curved Tunnel +
+// Tahya Masr Nile Cable-Stayed Bridge + Giza Pyramids & Desert + Alex Corniche
+// ============================================================================
+
+const SEG_COUNT = 88;
+const SEG_LEN = 4.0; // 352m dynamic curved span
+const STAGING_OPEN_W = 48;
+const STAGING_MERGE_END_W = 165;
+
+const _pA = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+const _pB = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+const _mat = new THREE.Matrix4();
+const _pos = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _scale = new THREE.Vector3(1, 1, 1);
+const _zeroScale = new THREE.Vector3(0, 0, 0);
+
+function smoothstep(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+function windowSmooth(s, a, b, ramp) {
+  return smoothstep(a, a + ramp, s) * (1 - smoothstep(b - ramp, b, s));
+}
+
+// Nearest signed deltaS (within [-CIRCUIT_LENGTH/2, +CIRCUIT_LENGTH/2]) from playerS to a circuit landmark at csTarget
+function nearestCircuitDelta(playerS, csTarget, minWorldS = 0) {
+  const baseLap = Math.floor(Math.max(0, playerS) / CIRCUIT_LENGTH);
+  let bestDs = 1e9;
+  for (let dl = -1; dl <= 1; dl++) {
+    const worldS = (baseLap + dl) * CIRCUIT_LENGTH + csTarget;
+    if (worldS < minWorldS) continue;
+    const ds = worldS - playerS;
+    if (Math.abs(ds) < Math.abs(bestDs)) {
+      bestDs = ds;
+    }
+  }
+  return bestDs;
+}
+
+// ============================================================================
+// Procedural Textures: Tunnel Interior, Portal Signs, Pyramids, Bilingual Gantries
+// ============================================================================
+
+function createTunnelTextures(maxAnisotropy) {
+  const w = 512;
+  const h = 512;
+
+  const albedo = document.createElement('canvas');
+  albedo.width = w;
+  albedo.height = h;
+  const ctx = albedo.getContext('2d');
+
+  // Dark acoustic arched concrete vault in middle band (v = 0.28..0.72)
+  ctx.fillStyle = '#252932';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle vertical concrete arch joint lines & soot streaks on vault
+  for (let x = 0; x < w; x += 64) {
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(x, 0, 4, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.fillRect(x + 4, 0, 2, h);
+  }
+  for (let y = 0; y < h; y += 32) {
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(0, y, w, 2);
+  }
+
+  // Left & right ceramic tiled tunnel side walls (bottom y=0..150 and top y=362..512 in UV V-wrap)
+  const drawWallBand = (yStart, yEnd, flip) => {
+    const bandH = yEnd - yStart;
+    // Lower glazed expressway ceramic tile cladding
+    const grad = ctx.createLinearGradient(0, flip ? yEnd : yStart, 0, flip ? yStart : yEnd);
+    grad.addColorStop(0.0, '#383d46'); // dark curb kickplate
+    grad.addColorStop(0.18, '#b8bec8'); // ceramic wall tiles
+    grad.addColorStop(0.84, '#cdd3dc');
+    grad.addColorStop(1.0, '#4a505c'); // upper dark concrete transition
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, yStart, w, bandH);
+
+    // Crisp horizontal & vertical tile grout lines
+    ctx.strokeStyle = 'rgba(30, 38, 48, 0.28)';
+    ctx.lineWidth = 1.5;
+    for (let y = yStart + 18; y < yEnd - 12; y += 16) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    for (let x = 0; x < w; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, yStart + 14);
+      ctx.lineTo(x, yEnd - 10);
+      ctx.stroke();
+    }
+
+    // Iconic Al-Azhar amber/orange reflective tunnel guide stripe
+    const stripeY = flip ? yEnd - bandH * 0.44 : yStart + bandH * 0.40;
+    ctx.fillStyle = '#ff9818';
+    ctx.fillRect(0, stripeY, w, 12);
+    // Subtle dark chevron breaks along guide stripe
+    ctx.fillStyle = '#20242c';
+    for (let x = 0; x < w; x += 64) {
+      ctx.fillRect(x, stripeY, 12, 12);
+    }
+  };
+  drawWallBand(0, 148, false);
+  drawWallBand(364, 512, true);
+
+  // Matching emissive map: glowing amber side-wall guide strips + faint overhead light wash
+  const emCanvas = document.createElement('canvas');
+  emCanvas.width = w;
+  emCanvas.height = h;
+  const ectx = emCanvas.getContext('2d');
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, w, h);
+
+  // Warm ambient glow along the two side amber safety strips
+  const drawGlowStrip = (sy) => {
+    const g = ectx.createLinearGradient(0, sy - 18, 0, sy + 28);
+    g.addColorStop(0, 'rgba(255, 140, 20, 0)');
+    g.addColorStop(0.45, 'rgba(255, 155, 36, 0.72)');
+    g.addColorStop(0.55, 'rgba(255, 165, 48, 0.72)');
+    g.addColorStop(1, 'rgba(255, 140, 20, 0)');
+    ectx.fillStyle = g;
+    ectx.fillRect(0, sy - 18, w, 46);
+  };
+  drawGlowStrip(Math.round(148 * 0.40));
+  drawGlowStrip(Math.round(512 - 148 * 0.44));
+
+  // Subtle warm ceiling light spill bands near arch crown
+  for (const cy of [205, 307]) {
+    const cg = ectx.createLinearGradient(0, cy - 36, 0, cy + 36);
+    cg.addColorStop(0, 'rgba(255, 224, 175, 0)');
+    cg.addColorStop(0.5, 'rgba(255, 224, 175, 0.14)');
+    cg.addColorStop(1, 'rgba(255, 224, 175, 0)');
+    ectx.fillStyle = cg;
+    ectx.fillRect(0, cy - 36, w, 72);
+  }
+
+  const map = new THREE.CanvasTexture(albedo);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = Math.min(8, maxAnisotropy);
+
+  const emissiveMap = new THREE.CanvasTexture(emCanvas);
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.ClampToEdgeWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.anisotropy = Math.min(4, maxAnisotropy);
+
+  return { map, emissiveMap };
+}
+
+function createPortalSignTexture(titleEn, titleAr, subtitle, bgHex, showLaneArrows = true) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, 256);
+  bgGrad.addColorStop(0, bgHex);
+  bgGrad.addColorStop(1, '#071b2c');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, 1024, 256);
+
+  ctx.strokeStyle = '#eaf4ff';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(12, 12, 1000, 232);
+
+  // Bilingual top header
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 54px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(titleEn, 44, 86);
+
+  ctx.save();
+  ctx.direction = 'rtl';
+  ctx.font = '800 58px "Tahoma", "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ffe08a';
+  ctx.fillText(titleAr, 980, 84);
+  ctx.restore();
+
+  // Horizontal rule
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillRect(36, 134, 952, 4);
+
+  if (showLaneArrows) {
+    // 5 glowing green overhead expressway lane arrows
+    ctx.fillStyle = '#48ff9b';
+    ctx.font = '900 62px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    const laneXs = [150, 331, 512, 693, 874];
+    for (let i = 0; i < laneXs.length; i++) {
+      ctx.fillText('↓', laneXs[i], 192);
+    }
+  } else {
+    ctx.fillStyle = '#bce6ff';
+    ctx.font = '700 40px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(subtitle, 512, 192);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createZoneGantrySignTexture(zone) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = zone.signBg || '#0b4b32';
+  ctx.fillRect(0, 0, 1024, 256);
+
+  ctx.strokeStyle = '#f2f7ff';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(12, 12, 1000, 232);
+
+  // Subtle inner accent bar
+  ctx.fillStyle = zone.accent || '#38e8ff';
+  ctx.fillRect(26, 26, 972, 8);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 50px "Tahoma", "Segoe UI", Arial, sans-serif';
+  ctx.fillText(zone.signTop, 512, 98);
+
+  ctx.fillStyle = '#ffe18a';
+  ctx.font = '700 38px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(zone.signBottom, 512, 178);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createPyramidLimestoneTexture(maxAnisotropy) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.0, '#e0c48e'); // lighter capstone apex
+  grad.addColorStop(0.24, '#cfa86c');
+  grad.addColorStop(0.7, '#ba8e54');
+  grad.addColorStop(1.0, '#9a713e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Stepped horizontal limestone block courses
+  for (let y = 0; y < 512; y += 12) {
+    ctx.fillStyle = y % 24 === 0 ? 'rgba(42, 26, 12, 0.28)' : 'rgba(42, 26, 12, 0.16)';
+    ctx.fillRect(0, y, 512, 2);
+    ctx.fillStyle = 'rgba(255, 240, 200, 0.10)';
+    ctx.fillRect(0, y + 2, 512, 2);
+    const offset = ((y / 12) % 2) * 18;
+    for (let x = offset; x < 512; x += 36) {
+      ctx.fillStyle = 'rgba(45, 28, 12, 0.15)';
+      ctx.fillRect(x, y, 2, 12);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, maxAnisotropy);
+  return tex;
+}
+
+function createWaterTexture(maxAnisotropy) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#0c2744';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle horizontal wave shimmer bands
+  for (let i = 0; i < 420; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const rw = 10 + Math.random() * 34;
+    const rh = 1 + Math.random() * 2.5;
+    const bright = Math.random() > 0.5;
+    ctx.fillStyle = bright ? 'rgba(130, 195, 245, 0.13)' : 'rgba(3, 14, 28, 0.22)';
+    ctx.fillRect(x, y, rw, rh);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 24);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, maxAnisotropy);
+  return tex;
+}
+
+// ============================================================================
+// Dynamic Segmented Curved Ribbon Builders (Zero Runtime Allocations!)
+// ============================================================================
+
+function createCurvedRoadRibbon(roadMat) {
+  const vertCount = (SEG_COUNT + 1) * 2;
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices = new Uint16Array(SEG_COUNT * 6);
+
+  for (let i = 0; i < SEG_COUNT; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    const idx = i * 6;
+    indices[idx] = a;
+    indices[idx + 1] = b;
+    indices[idx + 2] = d;
+    indices[idx + 3] = a;
+    indices[idx + 4] = d;
+    indices[idx + 5] = c;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  const normAttr = new THREE.BufferAttribute(normals, 3);
+  const uvAttr = new THREE.BufferAttribute(uvs, 2);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  normAttr.setUsage(THREE.DynamicDrawUsage);
+  uvAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posAttr);
+  geo.setAttribute('normal', normAttr);
+  geo.setAttribute('uv', uvAttr);
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+
+  const mesh = new THREE.Mesh(geo, roadMat);
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+
+  const TILE_METERS = 21.25;
+
+  function update(dist, dsStart) {
+    for (let i = 0; i <= SEG_COUNT; i++) {
+      const ds = dsStart + i * SEG_LEN;
+      const worldS = dist + ds;
+
+      projectHighwayPoint(-ROAD_HALF_WIDTH, 0, ds, _pA);
+      projectHighwayPoint(ROAD_HALF_WIDTH, 0, ds, _pB);
+
+      const sinH = Math.sin(_pA.heading);
+      const cosH = Math.cos(_pA.heading);
+      const sinP = Math.sin(_pA.pitch);
+      const cosP = Math.cos(_pA.pitch);
+      const nx = -sinH * sinP;
+      const ny = cosP;
+      const nz = cosH * sinP;
+
+      const v0 = i * 2;
+      const v1 = v0 + 1;
+      positions[v0 * 3] = _pA.x;
+      positions[v0 * 3 + 1] = _pA.y;
+      positions[v0 * 3 + 2] = _pA.z;
+      positions[v1 * 3] = _pB.x;
+      positions[v1 * 3 + 1] = _pB.y;
+      positions[v1 * 3 + 2] = _pB.z;
+
+      normals[v0 * 3] = nx;
+      normals[v0 * 3 + 1] = ny;
+      normals[v0 * 3 + 2] = nz;
+      normals[v1 * 3] = nx;
+      normals[v1 * 3 + 1] = ny;
+      normals[v1 * 3 + 2] = nz;
+
+      const vCoord = worldS / TILE_METERS;
+      uvs[v0 * 2] = 0;
+      uvs[v0 * 2 + 1] = vCoord;
+      uvs[v1 * 2] = 1;
+      uvs[v1 * 2 + 1] = vCoord;
+    }
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+    uvAttr.needsUpdate = true;
+  }
+
+  return { mesh, update };
+}
+
+// Independent per-segment barrier/rail ribbon (allows razor-clean cuts at Staging Area merge opening!)
+// Each segment renders 2 visible faces: top face + inward road-facing face (8 verts, 4 tris per segment)
+function createCurvedBarrierRibbon(material, uInner, uOuter, yBottom, yTop, isRightSide) {
+  const vertsPerSeg = 8;
+  const trisPerSeg = 4;
+  const positions = new Float32Array(SEG_COUNT * vertsPerSeg * 3);
+  const normals = new Float32Array(SEG_COUNT * vertsPerSeg * 3);
+  const uvs = new Float32Array(SEG_COUNT * vertsPerSeg * 2);
+  const indices = new Uint16Array(SEG_COUNT * trisPerSeg * 3);
+
+  for (let i = 0; i < SEG_COUNT; i++) {
+    const base = i * vertsPerSeg;
+    const idx = i * trisPerSeg * 3;
+    // Face 1: inward road-facing vertical wall (verts 0..3)
+    if (isRightSide) {
+      indices[idx] = base + 0;
+      indices[idx + 1] = base + 3;
+      indices[idx + 2] = base + 2;
+      indices[idx + 3] = base + 0;
+      indices[idx + 4] = base + 1;
+      indices[idx + 5] = base + 3;
+    } else {
+      indices[idx] = base + 0;
+      indices[idx + 1] = base + 2;
+      indices[idx + 2] = base + 3;
+      indices[idx + 3] = base + 0;
+      indices[idx + 4] = base + 3;
+      indices[idx + 5] = base + 1;
+    }
+    // Face 2: top horizontal cap (verts 4..7)
+    if (isRightSide) {
+      indices[idx + 6] = base + 4;
+      indices[idx + 7] = base + 5;
+      indices[idx + 8] = base + 7;
+      indices[idx + 9] = base + 4;
+      indices[idx + 10] = base + 7;
+      indices[idx + 11] = base + 6;
+    } else {
+      indices[idx + 6] = base + 4;
+      indices[idx + 7] = base + 7;
+      indices[idx + 8] = base + 5;
+      indices[idx + 9] = base + 4;
+      indices[idx + 10] = base + 6;
+      indices[idx + 11] = base + 7;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  const normAttr = new THREE.BufferAttribute(normals, 3);
+  const uvAttr = new THREE.BufferAttribute(uvs, 2);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  normAttr.setUsage(THREE.DynamicDrawUsage);
+  uvAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posAttr);
+  geo.setAttribute('normal', normAttr);
+  geo.setAttribute('uv', uvAttr);
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false;
+
+  const p0In = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+  const p1In = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+  const p0Out = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+  const p1Out = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+
+  function writeVert(vIdx, x, y, z, nx, ny, nz, u, v) {
+    positions[vIdx * 3] = x;
+    positions[vIdx * 3 + 1] = y;
+    positions[vIdx * 3 + 2] = z;
+    normals[vIdx * 3] = nx;
+    normals[vIdx * 3 + 1] = ny;
+    normals[vIdx * 3 + 2] = nz;
+    uvs[vIdx * 2] = u;
+    uvs[vIdx * 2 + 1] = v;
+  }
+
+  function update(dist, dsStart) {
+    for (let i = 0; i < SEG_COUNT; i++) {
+      const ds0 = dsStart + i * SEG_LEN;
+      const ds1 = ds0 + SEG_LEN;
+      const wMid = dist + ds0 + SEG_LEN * 0.5;
+      const base = i * vertsPerSeg;
+
+      // Cleanly cut out the right-side barrier across the Lap-1 Staging Area merge opening!
+      const hideSeg = isRightSide && wMid > STAGING_OPEN_W && wMid < STAGING_MERGE_END_W;
+      if (hideSeg) {
+        for (let k = 0; k < vertsPerSeg; k++) {
+          writeVert(base + k, 0, -40, 0, 0, 1, 0, 0, 0);
+        }
+        continue;
+      }
+
+      projectHighwayPoint(uInner, 0, ds0, p0In);
+      projectHighwayPoint(uInner, 0, ds1, p1In);
+      projectHighwayPoint(uOuter, 0, ds0, p0Out);
+      projectHighwayPoint(uOuter, 0, ds1, p1Out);
+
+      const nSign = isRightSide ? -1 : 1;
+      const nx0 = nSign * Math.cos(p0In.heading);
+      const nz0 = nSign * Math.sin(p0In.heading);
+      const nx1 = nSign * Math.cos(p1In.heading);
+      const nz1 = nSign * Math.sin(p1In.heading);
+
+      const u0 = (dist + ds0) / 9.5;
+      const u1 = (dist + ds1) / 9.5;
+
+      // Inward side face
+      writeVert(base + 0, p0In.x, p0In.y + yBottom, p0In.z, nx0, 0, nz0, u0, 0);
+      writeVert(base + 1, p0In.x, p0In.y + yTop, p0In.z, nx0, 0, nz0, u0, 1);
+      writeVert(base + 2, p1In.x, p1In.y + yBottom, p1In.z, nx1, 0, nz1, u1, 0);
+      writeVert(base + 3, p1In.x, p1In.y + yTop, p1In.z, nx1, 0, nz1, u1, 1);
+
+      // Top face
+      writeVert(base + 4, p0In.x, p0In.y + yTop, p0In.z, 0, 1, 0, u0, 0);
+      writeVert(base + 5, p0Out.x, p0Out.y + yTop, p0Out.z, 0, 1, 0, u0, 0.35);
+      writeVert(base + 6, p1In.x, p1In.y + yTop, p1In.z, 0, 1, 0, u1, 0);
+      writeVert(base + 7, p1Out.x, p1Out.y + yTop, p1Out.z, 0, 1, 0, u1, 0.35);
+    }
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+    uvAttr.needsUpdate = true;
+  }
+
+  return { mesh, update };
+}
+
+// ============================================================================
+// Dynamic Curved Flank Terrain Ribbon (Elevation + Zone-Aware Vertex Colors!)
+// Left flank: Urban -> Nile Water (-15m) -> Desert Sand -> Coastal Limestone
+// Right flank: Urban -> Nile Water (-15m) -> Desert Sand -> Mediterranean Sea (-4m)
+// ============================================================================
+
+function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
+  const vertCount = (SEG_COUNT + 1) * 2;
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const colors = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices = new Uint16Array(SEG_COUNT * 6);
+
+  for (let i = 0; i < SEG_COUNT; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    const idx = i * 6;
+    if (isRightSide) {
+      indices[idx] = a;
+      indices[idx + 1] = b;
+      indices[idx + 2] = d;
+      indices[idx + 3] = a;
+      indices[idx + 4] = d;
+      indices[idx + 5] = c;
+    } else {
+      indices[idx] = a;
+      indices[idx + 1] = d;
+      indices[idx + 2] = b;
+      indices[idx + 3] = a;
+      indices[idx + 4] = c;
+      indices[idx + 5] = d;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  const normAttr = new THREE.BufferAttribute(normals, 3);
+  const colAttr = new THREE.BufferAttribute(colors, 3);
+  const uvAttr = new THREE.BufferAttribute(uvs, 2);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  normAttr.setUsage(THREE.DynamicDrawUsage);
+  colAttr.setUsage(THREE.DynamicDrawUsage);
+  uvAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posAttr);
+  geo.setAttribute('normal', normAttr);
+  geo.setAttribute('color', colAttr);
+  geo.setAttribute('uv', uvAttr);
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+
+  // Subtle surface micro-grain texture shared across desert/city/water flank
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    map: waterTex,
+    roughness: 0.56,
+    metalness: 0.28,
+    envMapIntensity: 1.2,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+
+  // Zone palette tables per environment mode (Night / Day / Rain)
+  const PALETTES = {
+    night: {
+      urban: [0.09, 0.12, 0.18],
+      nile: [0.05, 0.16, 0.29],
+      tunnel: [0.04, 0.05, 0.07],
+      desert: [0.34, 0.25, 0.16],
+      coastLand: [0.16, 0.18, 0.22],
+      sea: [0.04, 0.18, 0.30],
+    },
+    day: {
+      urban: [0.46, 0.50, 0.54],
+      nile: [0.12, 0.38, 0.56],
+      tunnel: [0.18, 0.20, 0.24],
+      desert: [0.82, 0.67, 0.45],
+      coastLand: [0.68, 0.64, 0.55],
+      sea: [0.08, 0.44, 0.68],
+    },
+    rain: {
+      urban: [0.08, 0.11, 0.16],
+      nile: [0.05, 0.14, 0.23],
+      tunnel: [0.04, 0.05, 0.07],
+      desert: [0.24, 0.19, 0.14],
+      coastLand: [0.14, 0.16, 0.20],
+      sea: [0.05, 0.16, 0.26],
+    },
+  };
+
+  let curPalette = PALETTES.night;
+  const uNear = isRightSide ? ROAD_HALF_WIDTH + 0.35 : -(ROAD_HALF_WIDTH + 0.35);
+  const uFar = isRightSide ? 240 : -240;
+
+  function setEnv(mode) {
+    curPalette = PALETTES[mode] || PALETTES.night;
+    mat.roughness = mode === 'day' ? 0.62 : mode === 'rain' ? 0.24 : 0.44;
+    mat.metalness = mode === 'day' ? 0.18 : 0.36;
+  }
+
+  function update(dist, dsStart) {
+    const pal = curPalette;
+    for (let i = 0; i <= SEG_COUNT; i++) {
+      const ds = dsStart + i * SEG_LEN;
+      const worldS = dist + ds;
+      const cs = wrapCircuitDistance(Math.max(0, worldS));
+
+      // Compute smooth zone terrain weights
+      const wBridge = worldS > 600 ? windowSmooth(cs, 1180, 2500, 140) : 0;
+      const wTunnel = worldS > 2000 ? windowSmooth(cs, 2480, 3900, 90) : 0;
+      const wDesert = worldS > 3200 ? windowSmooth(cs, 3860, 5420, 140) : 0;
+      const wCorniche = worldS > 4800 ? windowSmooth(cs, 5360, 6780, 150) : 0;
+      const wUrban = Math.max(0, 1 - wBridge - wTunnel - wDesert - wCorniche);
+
+      // Compute terrain drop below highway deck:
+      // Nile Bridge drops -15m to water surface; Corniche right side drops -3.8m to Mediterranean Sea;
+      // Tunnel tucks down -1.4m cleanly below tunnel shell!
+      let dropY = -0.36;
+      dropY -= wBridge * 14.8;
+      dropY -= wTunnel * 1.4;
+      if (isRightSide) {
+        dropY -= wCorniche * 3.4;
+      }
+
+      // On Lap-1 Staging Area (worldS = -20..175), push right flank outside the Staging Area outer wall (u = +25.5)
+      const nearU = isRightSide && worldS > -25 && worldS < 180 ? 25.5 : uNear;
+
+      projectHighwayPoint(nearU, dropY, ds, _pA);
+      projectHighwayPoint(uFar, dropY - (isRightSide ? 0.2 : 0.2), ds, _pB);
+
+      // Blend RGB vertex colors smoothly across zones
+      const coastCol = isRightSide ? pal.sea : pal.coastLand;
+      const sumW = wUrban + wBridge + wTunnel + wDesert + wCorniche || 1;
+      const r =
+        (wUrban * pal.urban[0] +
+          wBridge * pal.nile[0] +
+          wTunnel * pal.tunnel[0] +
+          wDesert * pal.desert[0] +
+          wCorniche * coastCol[0]) /
+        sumW;
+      const g =
+        (wUrban * pal.urban[1] +
+          wBridge * pal.nile[1] +
+          wTunnel * pal.tunnel[1] +
+          wDesert * pal.desert[1] +
+          wCorniche * coastCol[1]) /
+        sumW;
+      const b =
+        (wUrban * pal.urban[2] +
+          wBridge * pal.nile[2] +
+          wTunnel * pal.tunnel[2] +
+          wDesert * pal.desert[2] +
+          wCorniche * coastCol[2]) /
+        sumW;
+
+      const v0 = i * 2;
+      const v1 = v0 + 1;
+      positions[v0 * 3] = _pA.x;
+      positions[v0 * 3 + 1] = _pA.y;
+      positions[v0 * 3 + 2] = _pA.z;
+      positions[v1 * 3] = _pB.x;
+      positions[v1 * 3 + 1] = _pB.y;
+      positions[v1 * 3 + 2] = _pB.z;
+
+      normals[v0 * 3] = 0;
+      normals[v0 * 3 + 1] = 1;
+      normals[v0 * 3 + 2] = 0;
+      normals[v1 * 3] = 0;
+      normals[v1 * 3 + 1] = 1;
+      normals[v1 * 3 + 2] = 0;
+
+      colors[v0 * 3] = r;
+      colors[v0 * 3 + 1] = g;
+      colors[v0 * 3 + 2] = b;
+      colors[v1 * 3] = r * 0.85;
+      colors[v1 * 3 + 1] = g * 0.85;
+      colors[v1 * 3 + 2] = b * 0.88;
+
+      const vCoord = worldS / 44;
+      uvs[v0 * 2] = 0;
+      uvs[v0 * 2 + 1] = vCoord;
+      uvs[v1 * 2] = 6;
+      uvs[v1 * 2 + 1] = vCoord;
+    }
+
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    uvAttr.needsUpdate = true;
+  }
+
+  return { mesh, update, setEnv };
+}
+
+// ============================================================================
+// Dynamic Curved Al-Azhar Tunnel Shell (Arched Concrete Vault + Tiled Walls!)
+// ============================================================================
+
+const TUNNEL_PROFILE = [
+  [-10.35, -0.1, 0.0],
+  [-10.35, 3.6, 0.24],
+  [-9.35, 6.0, 0.34],
+  [-5.2, 8.1, 0.43],
+  [0.0, 8.85, 0.5],
+  [5.2, 8.1, 0.57],
+  [9.35, 6.0, 0.66],
+  [10.35, 3.6, 0.76],
+  [10.35, -0.1, 1.0],
+];
+
+function createCurvedTunnelShell(tunnelTex) {
+  const ringPts = TUNNEL_PROFILE.length; // 9 points -> 8 wall quads per segment
+  const vertsPerSeg = ringPts * 2; // 18
+  const quadsPerSeg = ringPts - 1; // 8
+  const positions = new Float32Array(SEG_COUNT * vertsPerSeg * 3);
+  const normals = new Float32Array(SEG_COUNT * vertsPerSeg * 3);
+  const uvs = new Float32Array(SEG_COUNT * vertsPerSeg * 2);
+  const indices = new Uint16Array(SEG_COUNT * quadsPerSeg * 6);
+
+  // Precompute inward-facing 2D profile normals
+  const profN = [];
+  for (let p = 0; p < ringPts; p++) {
+    const pPrev = TUNNEL_PROFILE[Math.max(0, p - 1)];
+    const pNext = TUNNEL_PROFILE[Math.min(ringPts - 1, p + 1)];
+    const du = pNext[0] - pPrev[0];
+    const dh = pNext[1] - pPrev[1];
+    // Inward normal pointing toward (0, 3.5)
+    let nu = dh;
+    let nh = -du;
+    const len = Math.hypot(nu, nh) || 1;
+    nu /= len;
+    nh /= len;
+    if (nu * (0 - TUNNEL_PROFILE[p][0]) + nh * (3.5 - TUNNEL_PROFILE[p][1]) < 0) {
+      nu = -nu;
+      nh = -nh;
+    }
+    profN.push([nu, nh]);
+  }
+
+  for (let i = 0; i < SEG_COUNT; i++) {
+    const base = i * vertsPerSeg;
+    let idx = i * quadsPerSeg * 6;
+    for (let q = 0; q < quadsPerSeg; q++) {
+      const a0 = base + q;
+      const a1 = base + q + 1;
+      const b0 = base + ringPts + q;
+      const b1 = base + ringPts + q + 1;
+      // Inward-facing winding (visible from inside the tunnel!)
+      indices[idx++] = a0;
+      indices[idx++] = b0;
+      indices[idx++] = b1;
+      indices[idx++] = a0;
+      indices[idx++] = b1;
+      indices[idx++] = a1;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  const normAttr = new THREE.BufferAttribute(normals, 3);
+  const uvAttr = new THREE.BufferAttribute(uvs, 2);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  normAttr.setUsage(THREE.DynamicDrawUsage);
+  uvAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posAttr);
+  geo.setAttribute('normal', normAttr);
+  geo.setAttribute('uv', uvAttr);
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: tunnelTex.map,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: tunnelTex.emissiveMap,
+    emissiveIntensity: 1.05,
+    roughness: 0.66,
+    metalness: 0.14,
+    envMapIntensity: 0.65,
+    side: THREE.DoubleSide,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+
+  const pCenter0 = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+  const pCenter1 = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+
+  function update(dist, dsStart) {
+    let anyVisible = false;
+    for (let i = 0; i < SEG_COUNT; i++) {
+      const ds0 = dsStart + i * SEG_LEN;
+      const ds1 = ds0 + SEG_LEN;
+      const wMid = dist + ds0 + SEG_LEN * 0.5;
+      const base = i * vertsPerSeg;
+
+      if (!isInsideTunnelSpan(wMid)) {
+        for (let k = 0; k < vertsPerSeg; k++) {
+          const v = base + k;
+          positions[v * 3] = 0;
+          positions[v * 3 + 1] = -80;
+          positions[v * 3 + 2] = 0;
+        }
+        continue;
+      }
+
+      anyVisible = true;
+      projectHighwayPoint(0, 0, ds0, pCenter0);
+      projectHighwayPoint(0, 0, ds1, pCenter1);
+
+      const cos0 = Math.cos(pCenter0.heading);
+      const sin0 = Math.sin(pCenter0.heading);
+      const cos1 = Math.cos(pCenter1.heading);
+      const sin1 = Math.sin(pCenter1.heading);
+      const uTex0 = (dist + ds0) / 14;
+      const uTex1 = (dist + ds1) / 14;
+
+      for (let p = 0; p < ringPts; p++) {
+        const [pu, ph, pv] = TUNNEL_PROFILE[p];
+        const [nu, nh] = profN[p];
+
+        const vA = base + p;
+        positions[vA * 3] = pCenter0.x + pu * cos0;
+        positions[vA * 3 + 1] = pCenter0.y + ph;
+        positions[vA * 3 + 2] = pCenter0.z + pu * sin0;
+        normals[vA * 3] = nu * cos0;
+        normals[vA * 3 + 1] = nh;
+        normals[vA * 3 + 2] = nu * sin0;
+        uvs[vA * 2] = uTex0;
+        uvs[vA * 2 + 1] = pv;
+
+        const vB = base + ringPts + p;
+        positions[vB * 3] = pCenter1.x + pu * cos1;
+        positions[vB * 3 + 1] = pCenter1.y + ph;
+        positions[vB * 3 + 2] = pCenter1.z + pu * sin1;
+        normals[vB * 3] = nu * cos1;
+        normals[vB * 3 + 1] = nh;
+        normals[vB * 3 + 2] = nu * sin1;
+        uvs[vB * 2] = uTex1;
+        uvs[vB * 2 + 1] = pv;
+      }
+    }
+
+    mesh.visible = anyVisible;
+    if (anyVisible) {
+      posAttr.needsUpdate = true;
+      normAttr.needsUpdate = true;
+      uvAttr.needsUpdate = true;
+    }
+  }
+
+  return { mesh, mat, update };
+}
+
+// ============================================================================
+// Grand Concrete Tunnel Entry / Exit Portal Builder
+// ============================================================================
+
+function buildTunnelPortal(signTex, concreteMat, rockMat, isExit = false) {
+  const g = new THREE.Group();
+
+  // Heavy left & right concrete portal buttresses framing the 20.6m roadway
+  const sideGeo = new THREE.BoxGeometry(5.5, 13.5, 5.2);
+  const leftButtress = new THREE.Mesh(sideGeo, concreteMat);
+  leftButtress.position.set(-13.0, 6.75, 0);
+  const rightButtress = new THREE.Mesh(sideGeo, concreteMat);
+  rightButtress.position.set(13.0, 6.75, 0);
+  g.add(leftButtress, rightButtress);
+
+  // Thick concrete overhead portal lintel beam
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(31.5, 5.0, 5.4), concreteMat);
+  lintel.position.set(0, 11.0, 0);
+  g.add(lintel);
+
+  // Dark sculptural rock/overpass ridge mound crowning the portal so tunnel feels underground!
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(68, 9.5, 16), rockMat);
+  cap.position.set(0, 16.5, isExit ? 6.5 : -6.5);
+  g.add(cap);
+
+  const slopeL = new THREE.Mesh(new THREE.BoxGeometry(22, 14, 16), rockMat);
+  slopeL.position.set(-25, 7, isExit ? 6.5 : -6.5);
+  const slopeR = new THREE.Mesh(new THREE.BoxGeometry(22, 14, 16), rockMat);
+  slopeR.position.set(25, 7, isExit ? 6.5 : -6.5);
+  g.add(slopeL, slopeR);
+
+  // Illuminated bilingual portal fascia sign facing oncoming drivers (+Z local)
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(16.8, 3.6),
+    new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false })
+  );
+  sign.position.set(0, 10.6, 2.78);
+  g.add(sign);
+
+  // Warm architectural portal brow LED strip
+  const browLed = new THREE.Mesh(
+    new THREE.BoxGeometry(21.2, 0.22, 0.35),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.4, 0.72), toneMapped: false })
+  );
+  browLed.position.set(0, 8.55, 2.68);
+  g.add(browLed);
+
+  return g;
+}
+
+// ============================================================================
+// Tahya Masr Nile Cable-Stayed Suspension Bridge Pylon Builder
+// ============================================================================
+
+function buildBridgePylon(concreteMat, cableMat, ledMat, beaconMat) {
+  const g = new THREE.Group();
+
+  // Twin massive A-frame concrete legs rising from -18m (Nile piers) to +54m apex!
+  const legGeo = new THREE.BoxGeometry(2.4, 72, 3.4);
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(legGeo, concreteMat);
+    leg.position.set(side * 10.8, 17.0, 0);
+    leg.rotation.z = side * 0.115; // Iconic inward A-frame taper!
+    g.add(leg);
+
+    // Lower river pier plinth
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.2, 18, 6.4), concreteMat);
+    plinth.position.set(side * 12.6, -9.5, 0);
+    g.add(plinth);
+
+    // Vertical glowing cyan/gold architectural LED accent strip up each pylon face
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.38, 52, 0.38), ledMat);
+    strip.position.set(side * 9.8, 25.5, 1.85);
+    strip.rotation.z = side * 0.115;
+    g.add(strip);
+  }
+
+  // Three horizontal structural portal crossbeams connecting the A-frame legs
+  const beamLow = new THREE.Mesh(new THREE.BoxGeometry(21.0, 2.0, 2.6), concreteMat);
+  beamLow.position.set(0, 14.5, 0);
+  const beamMid = new THREE.Mesh(new THREE.BoxGeometry(16.6, 2.2, 2.6), concreteMat);
+  beamMid.position.set(0, 32.0, 0);
+  const beamTop = new THREE.Mesh(new THREE.BoxGeometry(12.2, 3.4, 3.2), concreteMat);
+  beamTop.position.set(0, 50.5, 0);
+  g.add(beamLow, beamMid, beamTop);
+
+  // Glowing crown LED bar + red aviation warning beacon atop the pylon
+  const crownLed = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.55, 3.5), ledMat);
+  crownLed.position.set(0, 52.3, 0);
+  const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), beaconMat);
+  beacon.position.set(0, 54.0, 0);
+  g.add(crownLed, beacon);
+
+  // 24 Fanned Diagonal Steel Stay Cables (6 fore + 6 aft on both left & right deck edges!)
+  const unitCyl = new THREE.CylinderGeometry(0.085, 0.085, 1, 5);
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const pStart = new THREE.Vector3();
+  const pEnd = new THREE.Vector3();
+  const dirVec = new THREE.Vector3();
+
+  for (const side of [-1, 1]) {
+    for (const zDir of [-1, 1]) {
+      for (let c = 0; c < 6; c++) {
+        const anchorY = 27.0 + c * 4.2;
+        const anchorX = side * (10.8 - (anchorY - 17.0) * 0.115);
+        const deckZ = zDir * (24 + c * 21);
+        const deckX = side * (GUARDRAIL_X + 0.55);
+
+        pStart.set(anchorX, anchorY, 0);
+        pEnd.set(deckX, 0.85, deckZ);
+        dirVec.subVectors(pEnd, pStart);
+        const len = dirVec.length();
+
+        const cable = new THREE.Mesh(unitCyl, cableMat);
+        cable.position.addVectors(pStart, pEnd).multiplyScalar(0.5);
+        cable.scale.set(1, len, 1);
+        cable.quaternion.setFromUnitVectors(upVec, dirVec.normalize());
+        g.add(cable);
+      }
+    }
+  }
+
+  return g;
+}
+
+// ============================================================================
+// Main Scenery Factory Export
+// ============================================================================
+
+export function createHighwayScenery(scene, maxAnisotropy, shared) {
+  const { roadMat, barrierMat, barrierMatRight, railMetalMat, poleMat } = shared;
+
+  // 1. Curved dynamic 5-lane road + concrete barriers + brushed steel rails
+  const roadRibbon = createCurvedRoadRibbon(roadMat);
+  const leftBarrier = createCurvedBarrierRibbon(barrierMat, -(GUARDRAIL_X + 0.02), -(GUARDRAIL_X + 0.48), 0, 0.66, false);
+  const leftRail = createCurvedBarrierRibbon(railMetalMat, -(GUARDRAIL_X - 0.08), -(GUARDRAIL_X + 0.06), 0.64, 0.88, false);
+  const rightBarrier = createCurvedBarrierRibbon(barrierMatRight, GUARDRAIL_X + 0.02, GUARDRAIL_X + 0.48, 0, 0.66, true);
+  const rightRail = createCurvedBarrierRibbon(railMetalMat, GUARDRAIL_X - 0.08, GUARDRAIL_X + 0.06, 0.64, 0.88, true);
+
+  scene.add(roadRibbon.mesh, leftBarrier.mesh, leftRail.mesh, rightBarrier.mesh, rightRail.mesh);
+
+  // 2. Dynamic Curved Zone-Aware Left & Right Flank Terrains (City -> Nile Water -> Desert -> Coast/Sea!)
+  const waterTex = createWaterTexture(maxAnisotropy);
+  const leftFlank = createCurvedFlankTerrain(false, waterTex, maxAnisotropy);
+  const rightFlank = createCurvedFlankTerrain(true, waterTex, maxAnisotropy);
+  scene.add(leftFlank.mesh, rightFlank.mesh);
+
+  // 3. Al-Azhar Curved Tunnel Shell + Portals + Instanced Ribs, Ceiling Lights & Exit Signs
+  const tunnelTex = createTunnelTextures(maxAnisotropy);
+  const tunnelShell = createCurvedTunnelShell(tunnelTex);
+  scene.add(tunnelShell.mesh);
+
+  const portalConcreteMat = new THREE.MeshStandardMaterial({
+    color: 0x525a68,
+    roughness: 0.78,
+    metalness: 0.12,
+  });
+  const portalRockMat = new THREE.MeshStandardMaterial({
+    color: 0x2a2f3a,
+    roughness: 0.92,
+    metalness: 0.06,
+  });
+
+  const entrySignTex = createPortalSignTexture('AL-AZHAR TUNNEL', 'نفق الأزهر', '', '#0e3c62', true);
+  const exitSignTex = createPortalSignTexture('GIZA PLATEAU', 'هضبة الجيزة', 'PYRAMIDS EXPRESSWAY  •  OPEN ROAD AHEAD ↑', '#0b4b32', false);
+
+  const entryPortal = buildTunnelPortal(entrySignTex, portalConcreteMat, portalRockMat, false);
+  const exitPortal = buildTunnelPortal(exitSignTex, portalConcreteMat, portalRockMat, true);
+  entryPortal.visible = false;
+  exitPortal.visible = false;
+  scene.add(entryPortal, exitPortal);
+
+  // Instanced Tunnel Ceiling Light Bars, Side Pilasters, Jet Fans & Green Emergency Exit Doors
+  const TUNNEL_FIXTURE_SPACING = 22;
+  const TUNNEL_FIXTURE_SLOTS = 18;
+  const tunnelLightBarGeo = new THREE.BoxGeometry(0.42, 0.16, 11.5);
+  const tunnelLightBarMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(2.25, 1.92, 1.48),
+    toneMapped: false,
+  });
+  const tunnelRibPillarGeo = new THREE.BoxGeometry(0.55, 7.6, 0.65);
+  const tunnelRibBeamGeo = new THREE.BoxGeometry(19.4, 0.55, 0.65);
+  const tunnelRibMat = new THREE.MeshStandardMaterial({
+    color: 0x2b313c,
+    roughness: 0.72,
+    metalness: 0.2,
+  });
+  const tunnelExitGeo = new THREE.BoxGeometry(0.18, 2.2, 1.4);
+  const tunnelExitMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.28, 1.95, 0.78),
+    toneMapped: false,
+  });
+  const tunnelFanGeo = new THREE.CylinderGeometry(0.52, 0.52, 2.4, 8);
+  tunnelFanGeo.rotateX(Math.PI / 2);
+
+  const tunnelLightInst = new THREE.InstancedMesh(tunnelLightBarGeo, tunnelLightBarMat, TUNNEL_FIXTURE_SLOTS * 2);
+  const tunnelPillarInst = new THREE.InstancedMesh(tunnelRibPillarGeo, tunnelRibMat, TUNNEL_FIXTURE_SLOTS * 2);
+  const tunnelBeamInst = new THREE.InstancedMesh(tunnelRibBeamGeo, tunnelRibMat, TUNNEL_FIXTURE_SLOTS);
+  const tunnelExitInst = new THREE.InstancedMesh(tunnelExitGeo, tunnelExitMat, TUNNEL_FIXTURE_SLOTS);
+  const tunnelFanInst = new THREE.InstancedMesh(tunnelFanGeo, poleMat, TUNNEL_FIXTURE_SLOTS);
+  tunnelLightInst.frustumCulled = false;
+  tunnelPillarInst.frustumCulled = false;
+  tunnelBeamInst.frustumCulled = false;
+  tunnelExitInst.frustumCulled = false;
+  tunnelFanInst.frustumCulled = false;
+  scene.add(tunnelLightInst, tunnelPillarInst, tunnelBeamInst, tunnelExitInst, tunnelFanInst);
+
+  // 4. Tahya Masr Nile Cable-Stayed Suspension Bridge (3 Monumental Pylons + Fanned Stay Cables!)
+  const bridgeConcreteMat = new THREE.MeshStandardMaterial({
+    color: 0xbac4d4,
+    roughness: 0.58,
+    metalness: 0.18,
+  });
+  const bridgeCableMat = new THREE.MeshStandardMaterial({
+    color: 0xd0dced,
+    roughness: 0.26,
+    metalness: 0.86,
+    envMapIntensity: 1.4,
+  });
+  const bridgeLedMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.42, 1.75, 2.25),
+    toneMapped: false,
+  });
+  const bridgeBeaconMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(2.4, 0.22, 0.32),
+    toneMapped: false,
+  });
+
+  const BRIDGE_PYLON_CS = [1460, 1840, 2220];
+  const bridgePylons = BRIDGE_PYLON_CS.map((csPos) => {
+    const pylon = buildBridgePylon(bridgeConcreteMat, bridgeCableMat, bridgeLedMat, bridgeBeaconMat);
+    pylon.visible = false;
+    scene.add(pylon);
+    return { csPos, group: pylon };
+  });
+
+  // 5. Giza Desert & The 3 Great Pyramids of Giza + Sculpted Desert Mesas!
+  const pyramidTex = createPyramidLimestoneTexture(maxAnisotropy);
+  const pyramidMat = new THREE.MeshStandardMaterial({
+    map: pyramidTex,
+    color: 0xdcc08c,
+    emissive: new THREE.Color(0x523614), // Subtle warm golden architectural night uplighting!
+    emissiveIntensity: 0.42,
+    roughness: 0.86,
+    metalness: 0.06,
+  });
+
+  const PYRAMID_SPECS = [
+    { cs: 4380, u: 132, radius: 74, height: 84 }, // Khufu (Great Pyramid)
+    { cs: 4720, u: 175, radius: 66, height: 76 }, // Khafre
+    { cs: 5020, u: 120, radius: 42, height: 48 }, // Menkaure
+  ];
+  const pyramids = PYRAMID_SPECS.map((spec) => {
+    const geo = new THREE.ConeGeometry(spec.radius, spec.height, 4);
+    geo.rotateY(Math.PI / 4);
+    const mesh = new THREE.Mesh(geo, pyramidMat);
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return { spec, mesh };
+  });
+
+  // Sculpted Desert Dunes / Sandstone Mesas (Zone 4: 3940..5360m)
+  const MESA_SPECS = [];
+  for (let i = 0; i < 34; i++) {
+    const h = ((i * 2654435761) >>> 0);
+    const side = i % 2 === 0 ? -1 : 1;
+    const cs = 3940 + i * 42 + (h % 18);
+    const u = side * (26 + ((h >>> 4) % 48));
+    const sx = 14 + ((h >>> 8) % 24);
+    const sy = 5 + ((h >>> 12) % 14);
+    const sz = 16 + ((h >>> 16) % 24);
+    MESA_SPECS.push({ cs, u, sx, sy, sz, yaw: ((h % 100) / 100) * Math.PI });
+  }
+  const mesaGeo = new THREE.ConeGeometry(1, 1, 5);
+  const mesaMat = new THREE.MeshStandardMaterial({
+    color: 0x8e6b44,
+    roughness: 0.94,
+    metalness: 0.04,
+  });
+  const mesaInst = new THREE.InstancedMesh(mesaGeo, mesaMat, MESA_SPECS.length);
+  mesaInst.frustumCulled = false;
+  scene.add(mesaInst);
+
+  // 6. Alexandria Coastal Corniche: Limestone Cliffs on Left + Seaside Palm Trees on Right!
+  const CLIFF_SPECS = [];
+  for (let i = 0; i < 30; i++) {
+    const h = ((i * 2246822519) >>> 0);
+    const cs = 5400 + i * 45;
+    const u = -(26 + ((h >>> 3) % 24));
+    const sx = 18 + ((h >>> 7) % 18);
+    const sy = 14 + ((h >>> 11) % 22);
+    const sz = 28 + ((h >>> 15) % 24);
+    CLIFF_SPECS.push({ cs, u, sx, sy, sz });
+  }
+  const cliffGeo = new THREE.DodecahedronGeometry(1, 0);
+  const cliffMat = new THREE.MeshStandardMaterial({
+    color: 0x6a6c74,
+    roughness: 0.90,
+    metalness: 0.08,
+  });
+  const cliffInst = new THREE.InstancedMesh(cliffGeo, cliffMat, CLIFF_SPECS.length);
+  cliffInst.frustumCulled = false;
+  scene.add(cliffInst);
+
+  // Palm Trees (Zone 4 Giza Oasis palms + Zone 5 Alexandria Corniche right-side promenade palms!)
+  const PALM_SPECS = [];
+  for (let cs = 4000; cs <= 5320; cs += 68) {
+    PALM_SPECS.push({ cs, u: -15.5, h: 7.4 + ((cs * 13) % 3) });
+    PALM_SPECS.push({ cs: cs + 32, u: 15.5, h: 7.8 + ((cs * 7) % 3) });
+  }
+  for (let cs = 5410; cs <= 6740; cs += 36) {
+    PALM_SPECS.push({ cs, u: 13.8, h: 8.2 + ((cs * 11) % 3) }); // Iconic Corniche seafront palm row!
+  }
+  const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 1, 6);
+  const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5c422c, roughness: 0.9 });
+  const palmCrownGeo = new THREE.ConeGeometry(2.8, 2.2, 6);
+  const palmCrownMat = new THREE.MeshStandardMaterial({ color: 0x1f5232, roughness: 0.78 });
+  const palmTrunkInst = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, PALM_SPECS.length);
+  const palmCrownInst = new THREE.InstancedMesh(palmCrownGeo, palmCrownMat, PALM_SPECS.length);
+  palmTrunkInst.frustumCulled = false;
+  palmCrownInst.frustumCulled = false;
+  scene.add(palmTrunkInst, palmCrownInst);
+
+  // 7. Zone-Specific Bilingual Overhead Highway Gantry Materials (1 per zone!)
+  const zoneGantryMats = {};
+  for (let i = 0; i < HIGHWAY_ZONES.length; i++) {
+    const z = HIGHWAY_ZONES[i];
+    zoneGantryMats[z.id] = new THREE.MeshBasicMaterial({ map: createZoneGantrySignTexture(z) });
+  }
+
+  function getGantrySignMaterial(worldS) {
+    const z = getZoneAt(worldS);
+    return zoneGantryMats[z.id] || zoneGantryMats.cairo;
+  }
+
+  function setEnvironment(mode) {
+    const isDay = mode === 'day';
+    const isRain = mode === 'rain';
+
+    leftFlank.setEnv(mode);
+    rightFlank.setEnv(mode);
+
+    portalConcreteMat.color.setHex(isDay ? 0x9fa8b4 : isRain ? 0x3b4352 : 0x525a68);
+    portalRockMat.color.setHex(isDay ? 0x6b675c : isRain ? 0x202530 : 0x2a2f3a);
+    tunnelShell.mat.emissiveIntensity = isDay ? 0.85 : 1.15;
+
+    bridgeConcreteMat.color.setHex(isDay ? 0xdce2ec : isRain ? 0x7c8a9e : 0xbac4d4);
+    bridgeLedMat.color.setRGB(
+      isDay ? 0.32 : 0.42,
+      isDay ? 0.72 : 1.75,
+      isDay ? 0.95 : 2.25
+    );
+
+    pyramidMat.color.setHex(isDay ? 0xead09e : isRain ? 0x867a68 : 0xc8a468);
+    pyramidMat.emissiveIntensity = isDay ? 0.0 : isRain ? 0.18 : 0.46;
+    mesaMat.color.setHex(isDay ? 0xc8a068 : isRain ? 0x3a3228 : 0x5a432a);
+    cliffMat.color.setHex(isDay ? 0xa89f8e : isRain ? 0x303642 : 0x454a56);
+    palmTrunkMat.color.setHex(isDay ? 0x7a593a : 0x3a2a1c);
+    palmCrownMat.color.setHex(isDay ? 0x2d7846 : isRain ? 0x163824 : 0x1a442a);
+  }
+
+  function update(dist, rearViewActive) {
+    const dsStart = rearViewActive ? -312 : -40;
+    const visMin = dsStart - 20;
+    const visMax = dsStart + SEG_COUNT * SEG_LEN + 35;
+
+    // 1. Update dynamic curved road, guardrails, flank terrains & tunnel shell
+    roadRibbon.update(dist, dsStart);
+    leftBarrier.update(dist, dsStart);
+    leftRail.update(dist, dsStart);
+    rightBarrier.update(dist, dsStart);
+    rightRail.update(dist, dsStart);
+    leftFlank.update(dist, dsStart);
+    rightFlank.update(dist, dsStart);
+    tunnelShell.update(dist, dsStart);
+
+    // 2. Position Al-Azhar Tunnel Entry & Exit Portals
+    const entryDs = nearestCircuitDelta(dist, TUNNEL_START, 2000);
+    if (entryDs >= visMin && entryDs <= visMax) {
+      projectHighwayPoint(0, 0, entryDs, _pA);
+      entryPortal.visible = true;
+      entryPortal.position.set(_pA.x, _pA.y, _pA.z);
+      entryPortal.rotation.order = 'YXZ';
+      entryPortal.rotation.y = -_pA.heading;
+      entryPortal.rotation.x = _pA.pitch;
+    } else {
+      entryPortal.visible = false;
+    }
+
+    const exitDs = nearestCircuitDelta(dist, TUNNEL_END, 2000);
+    if (exitDs >= visMin && exitDs <= visMax) {
+      projectHighwayPoint(0, 0, exitDs, _pA);
+      exitPortal.visible = true;
+      exitPortal.position.set(_pA.x, _pA.y, _pA.z);
+      exitPortal.rotation.order = 'YXZ';
+      exitPortal.rotation.y = -_pA.heading;
+      exitPortal.rotation.x = _pA.pitch;
+    } else {
+      exitPortal.visible = false;
+    }
+
+    // 3. Instanced Curved Tunnel Interior Fixtures (Dual Overhead Light Strips, Structural Ribs, Jet Fans, Exits!)
+    const firstSlotWorld = Math.floor((dist + dsStart) / TUNNEL_FIXTURE_SPACING) * TUNNEL_FIXTURE_SPACING;
+    for (let i = 0; i < TUNNEL_FIXTURE_SLOTS; i++) {
+      const worldS = firstSlotWorld + i * TUNNEL_FIXTURE_SPACING;
+      const ds = worldS - dist;
+      const cs = wrapCircuitDistance(worldS);
+      const inside = worldS >= 2000 && cs >= TUNNEL_START + 12 && cs <= TUNNEL_END - 12 && ds >= visMin && ds <= visMax;
+
+      if (!inside) {
+        _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+        tunnelLightInst.setMatrixAt(i * 2, _mat);
+        tunnelLightInst.setMatrixAt(i * 2 + 1, _mat);
+        tunnelPillarInst.setMatrixAt(i * 2, _mat);
+        tunnelPillarInst.setMatrixAt(i * 2 + 1, _mat);
+        tunnelBeamInst.setMatrixAt(i, _mat);
+        tunnelExitInst.setMatrixAt(i, _mat);
+        tunnelFanInst.setMatrixAt(i, _mat);
+        continue;
+      }
+
+      projectHighwayPoint(0, 0, ds, _pA);
+      _euler.set(_pA.pitch, -_pA.heading, 0, 'YXZ');
+      _quat.setFromEuler(_euler);
+      const cosH = Math.cos(_pA.heading);
+      const sinH = Math.sin(_pA.heading);
+
+      // Left & right overhead ceiling light bars
+      _mat.compose(_pos.set(_pA.x - 4.8 * cosH, _pA.y + 7.95, _pA.z - 4.8 * sinH), _quat, _scale);
+      tunnelLightInst.setMatrixAt(i * 2, _mat);
+      _mat.compose(_pos.set(_pA.x + 4.8 * cosH, _pA.y + 7.95, _pA.z + 4.8 * sinH), _quat, _scale);
+      tunnelLightInst.setMatrixAt(i * 2 + 1, _mat);
+
+      // Structural side pilasters & upper arch cross-rib
+      _mat.compose(_pos.set(_pA.x - 9.9 * cosH, _pA.y + 3.8, _pA.z - 9.9 * sinH), _quat, _scale);
+      tunnelPillarInst.setMatrixAt(i * 2, _mat);
+      _mat.compose(_pos.set(_pA.x + 9.9 * cosH, _pA.y + 3.8, _pA.z + 9.9 * sinH), _quat, _scale);
+      tunnelPillarInst.setMatrixAt(i * 2 + 1, _mat);
+      _mat.compose(_pos.set(_pA.x, _pA.y + 8.35, _pA.z), _quat, _scale);
+      tunnelBeamInst.setMatrixAt(i, _mat);
+
+      // Emergency green exit doors every ~110m (every 5th fixture slot)
+      const slotIndex = Math.round(worldS / TUNNEL_FIXTURE_SPACING);
+      if (slotIndex % 5 === 0) {
+        const exitSide = slotIndex % 10 === 0 ? 1 : -1;
+        _mat.compose(_pos.set(_pA.x + exitSide * 10.12 * cosH, _pA.y + 1.35, _pA.z + exitSide * 10.12 * sinH), _quat, _scale);
+        tunnelExitInst.setMatrixAt(i, _mat);
+      } else {
+        _mat.compose(_pos.set(0, -100, 0), _quat, _zeroScale);
+        tunnelExitInst.setMatrixAt(i, _mat);
+      }
+
+      // Ceiling ventilation jet fans every ~88m (every 4th fixture slot)
+      if (slotIndex % 4 === 0) {
+        _mat.compose(_pos.set(_pA.x, _pA.y + 7.65, _pA.z), _quat, _scale);
+        tunnelFanInst.setMatrixAt(i, _mat);
+      } else {
+        _mat.compose(_pos.set(0, -100, 0), _quat, _zeroScale);
+        tunnelFanInst.setMatrixAt(i, _mat);
+      }
+    }
+    tunnelLightInst.instanceMatrix.needsUpdate = true;
+    tunnelPillarInst.instanceMatrix.needsUpdate = true;
+    tunnelBeamInst.instanceMatrix.needsUpdate = true;
+    tunnelExitInst.instanceMatrix.needsUpdate = true;
+    tunnelFanInst.instanceMatrix.needsUpdate = true;
+
+    // 4. Tahya Masr Nile Bridge Cable-Stayed Pylons
+    for (let i = 0; i < bridgePylons.length; i++) {
+      const bp = bridgePylons[i];
+      const ds = nearestCircuitDelta(dist, bp.csPos, 800);
+      if (ds >= visMin - 135 && ds <= visMax + 135) {
+        projectHighwayPoint(0, 0, ds, _pA);
+        bp.group.visible = true;
+        bp.group.position.set(_pA.x, _pA.y, _pA.z);
+        bp.group.rotation.order = 'YXZ';
+        bp.group.rotation.y = -_pA.heading;
+      } else {
+        bp.group.visible = false;
+      }
+    }
+
+    // 5. The 3 Great Pyramids of Giza (visible across Giza Desert & early Corniche!)
+    for (let i = 0; i < pyramids.length; i++) {
+      const p = pyramids[i];
+      const ds = nearestCircuitDelta(dist, p.spec.cs, 3200);
+      if (ds >= -320 && ds <= 440) {
+        const clampedDs = Math.max(-330, Math.min(355, ds));
+        projectHighwayPoint(p.spec.u, p.spec.height * 0.48 - 1.5, clampedDs, _pA);
+        // Project smoothly even slightly beyond LUT_MAX_DS so pyramids loom early on the desert horizon!
+        const extraDs = ds - clampedDs;
+        if (Math.abs(extraDs) > 0.1) {
+          _pA.x += Math.sin(_pA.heading) * extraDs;
+          _pA.z -= Math.cos(_pA.heading) * extraDs;
+        }
+        p.mesh.visible = true;
+        p.mesh.position.set(_pA.x, _pA.y, _pA.z);
+        p.mesh.rotation.y = -_pA.heading;
+      } else {
+        p.mesh.visible = false;
+      }
+    }
+
+    // 6. Giza Desert Dunes / Mesas
+    let anyMesa = false;
+    for (let i = 0; i < MESA_SPECS.length; i++) {
+      const m = MESA_SPECS[i];
+      const ds = nearestCircuitDelta(dist, m.cs, 3200);
+      if (ds >= visMin && ds <= visMax) {
+        anyMesa = true;
+        projectHighwayPoint(m.u, m.sy * 0.44 - 0.6, ds, _pA);
+        _euler.set(0, -_pA.heading + m.yaw, 0, 'YXZ');
+        _quat.setFromEuler(_euler);
+        _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(m.sx, m.sy, m.sz));
+        mesaInst.setMatrixAt(i, _mat);
+      } else {
+        _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+        mesaInst.setMatrixAt(i, _mat);
+      }
+    }
+    mesaInst.visible = anyMesa;
+    if (anyMesa) mesaInst.instanceMatrix.needsUpdate = true;
+
+    // 7. Alexandria Corniche Left Limestone Cliffs
+    let anyCliff = false;
+    for (let i = 0; i < CLIFF_SPECS.length; i++) {
+      const c = CLIFF_SPECS[i];
+      const ds = nearestCircuitDelta(dist, c.cs, 4800);
+      if (ds >= visMin && ds <= visMax) {
+        anyCliff = true;
+        projectHighwayPoint(c.u, c.sy * 0.42 - 1.5, ds, _pA);
+        _euler.set(0, -_pA.heading + i * 0.6, 0, 'YXZ');
+        _quat.setFromEuler(_euler);
+        _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(c.sx, c.sy, c.sz));
+        cliffInst.setMatrixAt(i, _mat);
+      } else {
+        _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+        cliffInst.setMatrixAt(i, _mat);
+      }
+    }
+    cliffInst.visible = anyCliff;
+    if (anyCliff) cliffInst.instanceMatrix.needsUpdate = true;
+
+    // 8. Giza Oasis & Alexandria Corniche Seafront Palm Trees
+    let anyPalm = false;
+    for (let i = 0; i < PALM_SPECS.length; i++) {
+      const pm = PALM_SPECS[i];
+      const ds = nearestCircuitDelta(dist, pm.cs, 3400);
+      if (ds >= visMin && ds <= visMax) {
+        anyPalm = true;
+        projectHighwayPoint(pm.u, 0, ds, _pA);
+        _quat.identity();
+        _mat.compose(_pos.set(_pA.x, _pA.y + pm.h * 0.5 - 0.3, _pA.z), _quat, _scale.set(1, pm.h, 1));
+        palmTrunkInst.setMatrixAt(i, _mat);
+        _mat.compose(_pos.set(_pA.x, _pA.y + pm.h + 0.4, _pA.z), _quat, _scale.set(1, 1, 1));
+        palmCrownInst.setMatrixAt(i, _mat);
+      } else {
+        _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+        palmTrunkInst.setMatrixAt(i, _mat);
+        palmCrownInst.setMatrixAt(i, _mat);
+      }
+    }
+    palmTrunkInst.visible = anyPalm;
+    palmCrownInst.visible = anyPalm;
+    if (anyPalm) {
+      palmTrunkInst.instanceMatrix.needsUpdate = true;
+      palmCrownInst.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  return {
+    update,
+    setEnvironment,
+    getGantrySignMaterial,
+  };
+}

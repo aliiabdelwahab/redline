@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { loadRemoteCarRig, getFeatheredShadowTexture } from './carModels.js';
 import { attachCarLicensePlates } from './licensePlate.js';
+import { projectHighwayPoint } from './highway.js';
+
+const _remoteProj = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 
 function createGlowTexture(inner, mid, outer) {
   const c = document.createElement('canvas');
@@ -440,10 +443,13 @@ export function createRemoteCars(threeScene, options = {}) {
       }
 
       entity.root.visible = true;
-      const carInMeshRange = rearViewActive ? relZ < 380 : relZ > -380;
-      const clampedZ = carInMeshRange ? relZ : rearViewActive ? 370 : -370;
-      entity.root.position.set(entity.displayX, 0, clampedZ);
-      entity.root.rotation.y = entity.displayYaw;
+      const carInMeshRange = rearViewActive ? relZ < 340 : relZ > -340;
+      const clampedZ = carInMeshRange ? relZ : rearViewActive ? 335 : -335;
+      projectHighwayPoint(entity.displayX, 0, -clampedZ, _remoteProj);
+      entity.root.position.set(_remoteProj.x, _remoteProj.y, _remoteProj.z);
+      entity.root.rotation.order = 'YXZ';
+      entity.root.rotation.y = -_remoteProj.heading + entity.displayYaw;
+      entity.root.rotation.x = _remoteProj.pitch;
 
       // Distance-scaled nameplate stays crisp & legible whether ahead or chasing behind in Rear POV!
       const dx = entity.displayX - localX;

@@ -1,3 +1,11 @@
+import {
+  getRoadCurvature,
+  getRoadSlope,
+  getTunnelFactor,
+  getZoneAt,
+  updateHighwayLUT,
+} from './highway.js';
+
 // Shared highway & player vehicle dimensions (single source of truth)
 // 5 full lanes (3.7m each = 18.5m total) walled tightly by barriers with NO passable shoulder lane!
 export const LANE_COUNT = 5;
@@ -378,7 +386,19 @@ export function createPhysics(initialCarId = 'ateca') {
     topSpeedKmh: 0,
     autopilotTargetX: LANE_CENTERS[2],
     autopilotTimer: 2.0,
+    roadCurvature: 0,
+    roadSlope: 0,
+    inTunnel: 0,
+    zoneId: 'cairo',
   };
+
+  function syncHighwayTelemetry() {
+    state.roadCurvature = getRoadCurvature(state.distance);
+    state.roadSlope = getRoadSlope(state.distance);
+    state.inTunnel = getTunnelFactor(state.distance);
+    state.zoneId = getZoneAt(state.distance).id;
+    updateHighwayLUT(state.distance);
+  }
 
   function speedToRpmUnclamped(speed, gear) {
     if (gear === 0) {
@@ -463,6 +483,7 @@ export function createPhysics(initialCarId = 'ateca') {
     state.crashed = false;
     state.crashSpinVel = 0;
     state.topSpeedKmh = 0;
+    syncHighwayTelemetry();
   }
 
   function resetForDrive(spawnOptions = null) {
@@ -519,6 +540,7 @@ export function createPhysics(initialCarId = 'ateca') {
     state.crashed = false;
     state.crashSpinVel = 0;
     state.topSpeedKmh = state.speedKmh;
+    syncHighwayTelemetry();
   }
 
   function setTCS(enabled) {
@@ -626,6 +648,7 @@ export function createPhysics(initialCarId = 'ateca') {
       state.driftIntensity = state.speed > 4 ? 0.8 : 0;
       state.drifting = false;
       state.onLimiter = false;
+      syncHighwayTelemetry();
       return state;
     }
 
@@ -785,7 +808,8 @@ export function createPhysics(initialCarId = 'ateca') {
         longAccel -= handbrake * 12.0;
       }
       const engineBrake = throttle < 0.05 ? (0.45 + rpmNorm * 1.35) : 0;
-      longAccel -= aeroDrag + rollDrag + slipDrag + engineBrake;
+      const gradePull = getRoadSlope(state.distance) * 6.5;
+      longAccel -= aeroDrag + rollDrag + slipDrag + engineBrake + gradePull;
       state.speed = clamp(state.speed + longAccel * dt, 0, maxSpeedCap);
     }
 
@@ -878,7 +902,14 @@ export function createPhysics(initialCarId = 'ateca') {
 
     const steerDirSign = state.speed < -0.1 ? -1 : 1;
     const driftPush = state.tcsEnabled || state.inReverse ? 0 : -state.slipAngle * 8.5 * speedFactor;
-    const targetVx = state.steerAngle * steerDirSign * maxLateralSpeed + driftPush;
+    const curRoadKappa = getRoadCurvature(state.distance);
+    const inStagingNow = state.distance < STAGING_OPEN_DIST && state.x > GUARDRAIL_X;
+    const spdCurve = Math.min(absSpdNow, 110);
+    const curveCentrifugal =
+      !autopilot && !state.inReverse && !inStagingNow && state.speed > 12
+        ? clamp(-curRoadKappa * spdCurve * spdCurve * (state.tcsEnabled ? 0.16 : 0.24), -5.8, 5.8)
+        : 0;
+    const targetVx = state.steerAngle * steerDirSign * maxLateralSpeed + driftPush + curveCentrifugal;
     const lateralGrip = state.tcsEnabled
       ? (handbrake > 0.1 ? 8.5 : activeCar.lateralGripOn)
       : (handbrake > 0.1 ? 4.4 : activeCar.lateralGripOff);
@@ -940,6 +971,7 @@ export function createPhysics(initialCarId = 'ateca') {
       state.topSpeedKmh = state.speedKmh;
     }
 
+    syncHighwayTelemetry();
     return state;
   }
 

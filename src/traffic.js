@@ -13,6 +13,9 @@ import {
   getFeatheredShadowTexture,
 } from './carModels.js';
 import { attachCarLicensePlates } from './licensePlate.js';
+import { projectHighwayPoint } from './highway.js';
+
+const _trafficProj = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 
 const POOL_SIZE = 28;
 const SPAWN_Z_MIN = -265;
@@ -268,6 +271,7 @@ export function createTraffic(threeScene) {
       passedTrack: false,
       laneChangeDelay: 0,
       laneChangeDir: 0,
+      laneYaw: 0,
       blinkTimer: 0,
       sharedSlotKey: '',
     });
@@ -423,11 +427,15 @@ export function createTraffic(threeScene) {
       car.passedTrack = false;
       car.laneChangeDelay = 2.8 + Math.random() * 5.0;
       car.laneChangeDir = 0;
+      car.laneYaw = 0;
       car.blinkTimer = 0;
       car.blinkL.visible = false;
       car.blinkR.visible = false;
-      car.mesh.position.set(car.x, 0, car.zRel);
-      car.mesh.rotation.y = 0;
+      projectHighwayPoint(car.x, 0, -car.zRel, _trafficProj);
+      car.mesh.position.set(_trafficProj.x, _trafficProj.y, _trafficProj.z);
+      car.mesh.rotation.order = 'YXZ';
+      car.mesh.rotation.y = -_trafficProj.heading;
+      car.mesh.rotation.x = _trafficProj.pitch;
       car.mesh.visible = true;
       return true;
     }
@@ -614,14 +622,14 @@ export function createTraffic(threeScene) {
       if (Math.abs(dxLane) > 0.04) {
         const move = Math.sign(dxLane) * Math.min(Math.abs(dxLane), 2.9 * dt);
         car.x += move;
-        car.mesh.rotation.y = -Math.sign(dxLane) * 0.07;
+        car.laneYaw = -Math.sign(dxLane) * 0.07;
         const flashOn = Math.floor(elapsedDriving * 8) % 2 === 0;
         car.blinkL.visible = dxLane < 0 && flashOn;
         car.blinkR.visible = dxLane > 0 && flashOn;
       } else {
         car.x = targetX;
         car.lane = car.targetLane;
-        car.mesh.rotation.y *= Math.exp(-10 * dt);
+        car.laneYaw *= Math.exp(-10 * dt);
         if (car.blinkTimer <= 0) {
           car.laneChangeDir = 0;
           car.blinkL.visible = false;
@@ -629,10 +637,14 @@ export function createTraffic(threeScene) {
         }
       }
 
-      // Advance relative Z (positive = moving toward/past player)
+      // Advance relative Z (positive = moving toward/past player) & project onto curved/hilly highway
       const prevZ = car.zRel;
       car.zRel += (pSpd - car.speed) * dt;
-      car.mesh.position.set(car.x, 0, car.zRel);
+      projectHighwayPoint(car.x, 0, -car.zRel, _trafficProj);
+      car.mesh.position.set(_trafficProj.x, _trafficProj.y, _trafficProj.z);
+      car.mesh.rotation.order = 'YXZ';
+      car.mesh.rotation.y = -_trafficProj.heading + car.laneYaw;
+      car.mesh.rotation.x = _trafficProj.pitch;
 
       // Despawn when safely behind or way out of range ahead
       if (car.zRel > DESPAWN_Z_BEHIND || car.zRel < DESPAWN_Z_AHEAD) {
@@ -827,8 +839,11 @@ export function createTraffic(threeScene) {
       car.x = slot.x;
       car.zRel = slot.zRel;
       car.speed = slot.speed;
-      car.mesh.position.set(car.x, 0, car.zRel);
-      car.mesh.rotation.y = 0;
+      projectHighwayPoint(car.x, 0, -car.zRel, _trafficProj);
+      car.mesh.position.set(_trafficProj.x, _trafficProj.y, _trafficProj.z);
+      car.mesh.rotation.order = 'YXZ';
+      car.mesh.rotation.y = -_trafficProj.heading;
+      car.mesh.rotation.x = _trafficProj.pitch;
 
       if (!isPlaying || physicsState.crashed || pX > ROAD_HALF_WIDTH + 0.35) continue;
 

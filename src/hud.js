@@ -1,4 +1,5 @@
 // Responsive landscape automotive HUD + Wheel & Pedals modal with cached DOM updates
+import { getZoneAt } from './highway.js';
 
 function formatBindingLabel(binding) {
   if (!binding || binding.kind === 'auto') return 'AUTO';
@@ -69,6 +70,12 @@ export function createHUD(callbacks) {
   const crashFeedEl = document.getElementById('hud-crash-feed');
   const friendDistEl = document.getElementById('hud-friend-dist');
   const rearBadgeEl = document.getElementById('hud-rear-badge');
+  const zoneDotEl = document.getElementById('hud-zone-dot');
+  const zoneNameEl = document.getElementById('hud-zone-name');
+  const zoneArEl = document.getElementById('hud-zone-ar');
+  const zoneBannerEl = document.getElementById('hud-zone-banner');
+  const zoneBannerTitleEl = document.getElementById('hud-zone-banner-title');
+  const zoneBannerSubEl = document.getElementById('hud-zone-banner-sub');
 
   const speedEl = document.getElementById('hud-speed');
   const gearEl = document.getElementById('hud-gear');
@@ -233,6 +240,8 @@ export function createHUD(callbacks) {
   let lastScore = -1;
   let lastBest = -1;
   let lastCombo = -1;
+  let lastZoneId = '';
+  let zoneBannerTimer = 0;
   let lastRedline = false;
   let lastTcsIntervening = false;
   let lastBadgeMode = '';
@@ -522,6 +531,9 @@ export function createHUD(callbacks) {
       hudEl.classList.remove('hidden');
       hudEl.setAttribute('aria-hidden', 'false');
     }
+    lastZoneId = '';
+    zoneBannerTimer = 0;
+    if (zoneBannerEl) zoneBannerEl.classList.remove('visible');
     setBestScore(bestScore);
   }
 
@@ -1424,6 +1436,33 @@ export function createHUD(callbacks) {
       flashTimer -= dt;
       if (flashTimer <= 0 && fxFlash) {
         fxFlash.classList.remove('crash', 'nearmiss');
+      }
+    }
+
+    // Update Egyptian Expressway Zone Pill & District Transition Banner
+    const curZoneId = physicsState.zoneId || 'cairo';
+    if (curZoneId !== lastZoneId) {
+      const prevZone = lastZoneId;
+      lastZoneId = curZoneId;
+      const z = getZoneAt(physicsState.distance || 0);
+      if (zoneNameEl) zoneNameEl.textContent = z.name;
+      if (zoneArEl) zoneArEl.textContent = z.arabic;
+      if (zoneDotEl) {
+        zoneDotEl.style.background = z.accent;
+        zoneDotEl.style.boxShadow = `0 0 8px ${z.accent}`;
+      }
+      if (prevZone && zoneBannerEl) {
+        if (zoneBannerTitleEl) zoneBannerTitleEl.textContent = `${z.name}  •  ${z.arabic}`;
+        if (zoneBannerSubEl) zoneBannerSubEl.textContent = z.subtitle;
+        zoneBannerEl.style.borderColor = z.accent;
+        zoneBannerEl.classList.add('visible');
+        zoneBannerTimer = 2.8;
+      }
+    }
+    if (zoneBannerTimer > 0) {
+      zoneBannerTimer -= dt;
+      if (zoneBannerTimer <= 0 && zoneBannerEl) {
+        zoneBannerEl.classList.remove('visible');
       }
     }
   }

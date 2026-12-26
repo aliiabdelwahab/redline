@@ -22,6 +22,15 @@ import {
   getDualHeadlightBeamTexture,
 } from './carModels.js';
 import { attachCarLicensePlates } from './licensePlate.js';
+import {
+  TUNNEL_START,
+  TUNNEL_END,
+  wrapCircuitDistance,
+  projectHighwayPoint,
+  getWorldHeading,
+  isInsideTunnelSpan,
+} from './highway.js';
+import { createHighwayScenery } from './highwayScenery.js';
 
 export const CAMERA_MODES = Object.freeze(['CHASE', 'DRIVER', 'HOOD', 'BUMPER']);
 export const BEAM_MODES = Object.freeze(['LOW', 'HIGH', 'STROBE']);
@@ -39,7 +48,11 @@ const _instMatrix = new THREE.Matrix4();
 const _instPos = new THREE.Vector3();
 const _instQuat = new THREE.Quaternion();
 const _instScale = new THREE.Vector3(1, 1, 1);
+const _oneScale = new THREE.Vector3(1, 1, 1);
 const _zeroScale = new THREE.Vector3(0, 0, 0);
+const _instEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _hProj = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
+const _hProj2 = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 
 function createAsphaltTexture(maxAnisotropy) {
   const w = 1024;
@@ -1342,8 +1355,12 @@ export function createScene(canvas, options = {}) {
   skyDome.position.set(0, 12, -40);
   scene.add(skyDome);
 
-  // ---- Endless Wet Reflective Night / Sunlit Day / Soaked Rain Asphalt Highway ----
-  const ROAD_LENGTH = 340;
+  // ---- Curved 5-Zone Egyptian Expressway: Dynamic Road, Barriers, Nile Bridge, Al-Azhar Tunnel, Giza & Corniche ----
+  asphaltTex.repeat.set(1, 1);
+  asphaltRoughTex.repeat.set(1, 1);
+  asphaltNormalTex.repeat.set(1, 1);
+  barrierTex.repeat.set(1, 1);
+
   const roadMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: asphaltTex,
@@ -1354,33 +1371,10 @@ export function createScene(canvas, options = {}) {
     metalness: 0.24,
     envMapIntensity: 1.55,
   });
-  const roadMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, ROAD_LENGTH),
-    roadMat
-  );
-  roadMesh.rotation.x = -Math.PI / 2;
-  roadMesh.position.set(0, 0, -130);
-  roadMesh.receiveShadow = true;
-  scene.add(roadMesh);
 
-  // Below-expressway metropolitan street grid & lit avenues (replaces flat empty void!)
-  const groundMat = new THREE.MeshStandardMaterial({
-    color: 0x8ea0ba,
-    map: urbanGroundTex.map,
-    emissive: new THREE.Color(0xffffff),
-    emissiveMap: urbanGroundTex.emissiveMap,
-    emissiveIntensity: 1.0,
-    roughness: 0.88,
-    metalness: 0.12,
-    envMapIntensity: 0.45,
-  });
-  const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(440, ROAD_LENGTH + 90), groundMat);
-  groundMesh.rotation.x = -Math.PI / 2;
-  groundMesh.position.set(0, -0.14, -140);
-  scene.add(groundMesh);
-
-  // ---- Continuous Left Guardrail + Split Right Guardrail (Weathered Precast Concrete + Brushed Steel Rail!) ----
+  // ---- Concrete Guardrail & Brushed Steel Rail Materials ----
   const barrierTexRight = barrierTex.clone();
+  barrierTexRight.repeat.set(1, 1);
   barrierTexRight.needsUpdate = true;
   const barrierMat = new THREE.MeshStandardMaterial({
     color: 0x6f7b92,
@@ -1412,22 +1406,6 @@ export function createScene(canvas, options = {}) {
     metalness: 0.84,
     envMapIntensity: 1.35,
   });
-
-  const leftBarrier = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.65, ROAD_LENGTH), barrierMat);
-  leftBarrier.position.set(-(GUARDRAIL_X + 0.25), 0.32, -130);
-  scene.add(leftBarrier);
-  const leftRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, ROAD_LENGTH), railMetalMat);
-  leftRail.position.set(-(GUARDRAIL_X - 0.02), 0.74, -130);
-  scene.add(leftRail);
-
-  // Unit-length right barrier/rail segments scaled dynamically around [STAGING_OPEN_W, STAGING_MERGE_END_W]
-  const unitBarrierGeo = new THREE.BoxGeometry(0.45, 0.65, 1);
-  const unitRailGeo = new THREE.BoxGeometry(0.14, 0.24, 1);
-  const rightBarrierPre = new THREE.Mesh(unitBarrierGeo, barrierMatRight);
-  const rightRailPre = new THREE.Mesh(unitRailGeo, railMetalMat);
-  const rightBarrierPost = new THREE.Mesh(unitBarrierGeo, barrierMatRight);
-  const rightRailPost = new THREE.Mesh(unitRailGeo, railMetalMat);
-  scene.add(rightBarrierPre, rightRailPre, rightBarrierPost, rightRailPost);
 
   // ---- GPU-Instanced Guardrail Reflector Posts (3 draw calls total instead of 104!) ----
   const POST_COUNT = 26;
@@ -1468,6 +1446,13 @@ export function createScene(canvas, options = {}) {
     color: 0x202736,
     roughness: 0.42,
     metalness: 0.78,
+  });
+  const highwayScenery = createHighwayScenery(scene, maxAniso, {
+    roadMat,
+    barrierMat,
+    barrierMatRight,
+    railMetalMat,
+    poleMat,
   });
   const lampHeadMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.65, 1.18), toneMapped: false });
   const poolMat = new THREE.MeshBasicMaterial({
@@ -1547,6 +1532,7 @@ export function createScene(canvas, options = {}) {
     const sign = new THREE.Mesh(signGeo, signMat);
     sign.position.set(0, 8.4, 0.28);
     g.add(pL, pR, cross, sign);
+    g.userData.signMesh = sign;
     scene.add(g);
     gantries.push(g);
   }
@@ -1884,8 +1870,6 @@ export function createScene(canvas, options = {}) {
       roadMat.metalness = 0.08;
       roadMat.envMapIntensity = 0.55;
       roadMat.normalScale.set(0.92, 0.92);
-      groundMat.color.setHex(0xb8c4d0);
-      groundMat.emissiveIntensity = 0.0;
       barrierMat.color.setHex(0xc2cad6);
       barrierMatRight.color.setHex(0xc2cad6);
       stagingBarrierMat.color.setHex(0xc2cad6);
@@ -1950,8 +1934,6 @@ export function createScene(canvas, options = {}) {
       roadMat.metalness = 0.42;
       roadMat.envMapIntensity = 2.35;
       roadMat.normalScale.set(0.45, 0.45);
-      groundMat.color.setHex(0x7084a4);
-      groundMat.emissiveIntensity = 1.15;
       barrierMat.color.setHex(0x526480);
       barrierMatRight.color.setHex(0x526480);
       stagingBarrierMat.color.setHex(0x526480);
@@ -2018,8 +2000,6 @@ export function createScene(canvas, options = {}) {
       roadMat.metalness = 0.24;
       roadMat.envMapIntensity = 1.55;
       roadMat.normalScale.set(0.75, 0.75);
-      groundMat.color.setHex(0x8ea0ba);
-      groundMat.emissiveIntensity = 1.0;
       barrierMat.color.setHex(0x6f7b92);
       barrierMatRight.color.setHex(0x6f7b92);
       stagingBarrierMat.color.setHex(0x6f7b92);
@@ -2061,10 +2041,12 @@ export function createScene(canvas, options = {}) {
         cinematicPass.uniforms.uHighlightTint.value.set(1.03, 1.01, 0.96);
       }
     }
+    highwayScenery.setEnvironment(next);
     return envMode;
   }
 
   function getEnvironment() {
+    highwayScenery.setEnvironment(next);
     return envMode;
   }
 
@@ -2354,92 +2336,54 @@ export function createScene(canvas, options = {}) {
   function update(dt, physicsState, flashHeld = false, rearViewActive = false) {
     const dist = physicsState.distance;
     const speed = Math.abs(physicsState.speed);
+    const inTunnel = physicsState.inTunnel || 0;
     strobeClock += dt;
 
-    // 1. Scroll wet asphalt albedo, normal & roughness maps + urban ground grid cleanly toward camera
-    const metersPerRepeat = ROAD_LENGTH / 16;
-    const roadOffsetY = posMod(dist / metersPerRepeat, 1);
-    asphaltTex.offset.y = roadOffsetY;
-    asphaltRoughTex.offset.y = roadOffsetY;
-    asphaltNormalTex.offset.y = roadOffsetY;
-
-    const groundMetersPerRepeat = (ROAD_LENGTH + 90) / 9;
-    const groundOffsetY = posMod(dist / groundMetersPerRepeat, 1);
-    urbanGroundTex.map.offset.y = groundOffsetY;
-    urbanGroundTex.emissiveMap.offset.y = groundOffsetY;
-
-    const barrierMetersPerRepeat = ROAD_LENGTH / 36;
-    const barrierOffsetX = posMod(dist / barrierMetersPerRepeat, 1);
-    barrierTex.offset.x = barrierOffsetX;
-    barrierTexRight.offset.x = -barrierOffsetX;
-
-    // Shift road, ground & barriers by exact integer texture-repeat multiples when looking behind (Rear POV)
-    // so the highway extends seamlessly into the horizon behind you with zero seams or extra draw calls!
-    const roadCenterZ = rearViewActive ? -130 + 12 * metersPerRepeat : -130;
-    roadMesh.position.z = roadCenterZ;
-    leftBarrier.position.z = rearViewActive ? -130 + 27 * barrierMetersPerRepeat : -130;
-    leftRail.position.z = leftBarrier.position.z;
-    groundMesh.position.z = rearViewActive ? -140 + 6 * groundMetersPerRepeat : -140;
+    // 1. Update dynamic curved 5-zone highway, barriers, flank terrain, Al-Azhar Tunnel, Nile Bridge, Pyramids & Corniche!
+    highwayScenery.update(dist, rearViewActive);
     skyDome.position.z = rearViewActive ? 40 : -40;
+    skyDome.rotation.y = getWorldHeading(dist);
 
-    // 1b. Update Staging Area position & split right guardrail around the physical merge opening (W = 48..165m)
-    stagingGroup.visible = dist < 480;
+    // 1b. Update Staging Area position cleanly anchored to highway origin (s = 0)
+    stagingGroup.visible = dist < 460;
     if (stagingGroup.visible) {
-      stagingGroup.position.z = dist;
-    }
-    const visWMin = rearViewActive ? dist - 300 : dist - 40;
-    const visWMax = rearViewActive ? dist + 45 : dist + 300;
-    const preEnd = Math.min(visWMax, STAGING_OPEN_W);
-    if (preEnd > visWMin + 0.2) {
-      const len = preEnd - visWMin;
-      const zCenter = dist - (visWMin + preEnd) * 0.5;
-      rightBarrierPre.visible = true;
-      rightRailPre.visible = true;
-      rightBarrierPre.scale.set(1, 1, len);
-      rightBarrierPre.position.set(GUARDRAIL_X + 0.25, 0.32, zCenter);
-      rightRailPre.scale.set(1, 1, len);
-      rightRailPre.position.set(GUARDRAIL_X - 0.02, 0.74, zCenter);
-    } else {
-      rightBarrierPre.visible = false;
-      rightRailPre.visible = false;
-    }
-    const postStart = Math.max(visWMin, STAGING_MERGE_END_W);
-    if (visWMax > postStart + 0.2) {
-      const len = visWMax - postStart;
-      const zCenter = dist - (postStart + visWMax) * 0.5;
-      rightBarrierPost.visible = true;
-      rightRailPost.visible = true;
-      rightBarrierPost.scale.set(1, 1, len);
-      rightBarrierPost.position.set(GUARDRAIL_X + 0.25, 0.32, zCenter);
-      rightRailPost.scale.set(1, 1, len);
-      rightRailPost.position.set(GUARDRAIL_X - 0.02, 0.74, zCenter);
-    } else {
-      rightBarrierPost.visible = false;
-      rightRailPost.visible = false;
+      projectHighwayPoint(0, 0, -dist, _hProj);
+      stagingGroup.position.set(_hProj.x, _hProj.y, _hProj.z);
+      stagingGroup.rotation.order = 'YXZ';
+      stagingGroup.rotation.y = -_hProj.heading;
+      stagingGroup.rotation.x = _hProj.pitch;
     }
 
-    // 2. Scroll GPU-instanced guardrail posts & reflectors (hide right-side posts across merge opening!)
+    // 2. Scroll GPU-instanced guardrail posts & reflectors along the curved highway!
     const postOffset = posMod(dist, POST_SPACING);
     for (let i = 0; i < POST_COUNT; i++) {
       const rawZ = 34 - i * POST_SPACING + postOffset;
       const z = wrapLoopZ(rawZ, POST_LOOP, 36, rearViewActive);
-      const worldW = dist - z;
+      const ds = -z;
+      const worldW = dist + ds;
 
-      // Left post + red reflector
-      _instMatrix.makeTranslation(-(GUARDRAIL_X + 0.06), 0.46, z);
+      projectHighwayPoint(-(GUARDRAIL_X + 0.06), 0.46, ds, _hProj);
+      _instEuler.set(_hProj.pitch, -_hProj.heading, 0, 'YXZ');
+      _instQuat.setFromEuler(_instEuler);
+      _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y, _hProj.z), _instQuat, _oneScale);
       postInst.setMatrixAt(i * 2, _instMatrix);
-      _instMatrix.makeTranslation(-(GUARDRAIL_X - 0.08), 0.78, z);
+
+      projectHighwayPoint(-(GUARDRAIL_X - 0.08), 0.78, ds, _hProj);
+      _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y, _hProj.z), _instQuat, _oneScale);
       refLeftInst.setMatrixAt(i, _instMatrix);
 
       // Right post + amber reflector (skip across Staging Area merge opening [46..166])
       if (worldW > STAGING_OPEN_W - 2 && worldW < STAGING_MERGE_END_W + 1) {
-        _instMatrix.compose(_instPos.set(0, -20, 0), _instQuat, _zeroScale);
+        _instMatrix.compose(_instPos.set(0, -40, 0), _instQuat, _zeroScale);
         postInst.setMatrixAt(i * 2 + 1, _instMatrix);
         refRightInst.setMatrixAt(i, _instMatrix);
       } else {
-        _instMatrix.makeTranslation(GUARDRAIL_X + 0.06, 0.46, z);
+        projectHighwayPoint(GUARDRAIL_X + 0.06, 0.46, ds, _hProj);
+        _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y, _hProj.z), _instQuat, _oneScale);
         postInst.setMatrixAt(i * 2 + 1, _instMatrix);
-        _instMatrix.makeTranslation(GUARDRAIL_X - 0.08, 0.78, z);
+
+        projectHighwayPoint(GUARDRAIL_X - 0.08, 0.78, ds, _hProj);
+        _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y, _hProj.z), _instQuat, _oneScale);
         refRightInst.setMatrixAt(i, _instMatrix);
       }
     }
@@ -2447,58 +2391,76 @@ export function createScene(canvas, options = {}) {
     refLeftInst.instanceMatrix.needsUpdate = true;
     refRightInst.instanceMatrix.needsUpdate = true;
 
-    // 2b. Scroll GPU-instanced 3D reflective cat's-eye lane studs across all 4 lane dividers
+    // 2b. Scroll GPU-instanced 3D reflective cat's-eye lane studs along curved road
     const studOffset = posMod(dist, STUD_SPACING);
     for (let i = 0; i < STUD_COUNT; i++) {
       const rawZ = 24 - i * STUD_SPACING + studOffset;
       const z = wrapLoopZ(rawZ, STUD_LOOP, 26, rearViewActive);
-      _instMatrix.makeTranslation(-5.55, 0.018, z);
+      const ds = -z;
+      projectHighwayPoint(0, 0, ds, _hProj);
+      _instEuler.set(_hProj.pitch, -_hProj.heading, 0, 'YXZ');
+      _instQuat.setFromEuler(_instEuler);
+      const cosH = Math.cos(_hProj.heading);
+      const sinH = Math.sin(_hProj.heading);
+
+      _instMatrix.compose(_instPos.set(_hProj.x - 5.55 * cosH, _hProj.y + 0.022, _hProj.z - 5.55 * sinH), _instQuat, _oneScale);
       studWhiteInst.setMatrixAt(i * 2, _instMatrix);
-      _instMatrix.makeTranslation(5.55, 0.018, z);
+      _instMatrix.compose(_instPos.set(_hProj.x + 5.55 * cosH, _hProj.y + 0.022, _hProj.z + 5.55 * sinH), _instQuat, _oneScale);
       studWhiteInst.setMatrixAt(i * 2 + 1, _instMatrix);
-      _instMatrix.makeTranslation(-1.85, 0.018, z);
+      _instMatrix.compose(_instPos.set(_hProj.x - 1.85 * cosH, _hProj.y + 0.022, _hProj.z - 1.85 * sinH), _instQuat, _oneScale);
       studAmberInst.setMatrixAt(i * 2, _instMatrix);
-      _instMatrix.makeTranslation(1.85, 0.018, z);
+      _instMatrix.compose(_instPos.set(_hProj.x + 1.85 * cosH, _hProj.y + 0.022, _hProj.z + 1.85 * sinH), _instQuat, _oneScale);
       studAmberInst.setMatrixAt(i * 2 + 1, _instMatrix);
     }
     studWhiteInst.instanceMatrix.needsUpdate = true;
     studAmberInst.instanceMatrix.needsUpdate = true;
 
-    // 3. Scroll GPU-instanced streetlights + volumetric haze cones + leapfrog dynamic overhead PointLights!
+    // 3. Scroll GPU-instanced streetlights along curves (automatically hidden inside Al-Azhar Tunnel!)
     const lightOffset = posMod(dist, LIGHT_SPACING);
     for (let i = 0; i < LIGHT_COUNT; i++) {
       const z = wrapLoopZ(32 - i * LIGHT_SPACING + lightOffset, LIGHT_LOOP, 36, rearViewActive);
-      const worldW = dist - z;
+      const ds = -z;
+      const worldW = dist + ds;
+      const inTunSpan = isInsideTunnelSpan(worldW);
+
+      projectHighwayPoint(0, 0, ds, _hProj);
+      _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
+      _instQuat.setFromEuler(_instEuler);
+      const cosH = Math.cos(_hProj.heading);
+      const sinH = Math.sin(_hProj.heading);
 
       for (let s = 0; s < 2; s++) {
         const side = s === 0 ? -1 : 1;
         const idx = i * 2 + s;
-        // Keep right-side streetlight poles clear of the Staging Area & merge ramp
         const hideRightPole = side === 1 && worldW > STAGING_BACK_W - 2 && worldW < STAGING_MERGE_END_W + 3;
-        if (hideRightPole) {
-          _instMatrix.compose(_instPos.set(0, -30, 0), _instQuat, _zeroScale);
+        if (hideRightPole || inTunSpan) {
+          _instMatrix.compose(_instPos.set(0, -60, 0), _instQuat, _zeroScale);
           poleInst.setMatrixAt(idx, _instMatrix);
           armInst.setMatrixAt(idx, _instMatrix);
           headInst.setMatrixAt(idx, _instMatrix);
           poolInst.setMatrixAt(idx, _instMatrix);
           coneInst.setMatrixAt(idx, _instMatrix);
           lampHaloPositions[idx * 3] = 0;
-          lampHaloPositions[idx * 3 + 1] = -30;
+          lampHaloPositions[idx * 3 + 1] = -60;
           lampHaloPositions[idx * 3 + 2] = 0;
         } else {
-          _instMatrix.makeTranslation(side * (GUARDRAIL_X + 0.85), 4.6, z);
+          const uPole = side * (GUARDRAIL_X + 0.85);
+          const uArm = side * (GUARDRAIL_X - 0.6);
+          const uHead = side * (GUARDRAIL_X - 2.0);
+          const uPool = side * 6.0;
+          _instMatrix.compose(_instPos.set(_hProj.x + uPole * cosH, _hProj.y + 4.6, _hProj.z + uPole * sinH), _instQuat, _oneScale);
           poleInst.setMatrixAt(idx, _instMatrix);
-          _instMatrix.makeTranslation(side * (GUARDRAIL_X - 0.6), 9.1, z);
+          _instMatrix.compose(_instPos.set(_hProj.x + uArm * cosH, _hProj.y + 9.1, _hProj.z + uArm * sinH), _instQuat, _oneScale);
           armInst.setMatrixAt(idx, _instMatrix);
-          _instMatrix.makeTranslation(side * (GUARDRAIL_X - 2.0), 8.98, z);
+          _instMatrix.compose(_instPos.set(_hProj.x + uHead * cosH, _hProj.y + 8.98, _hProj.z + uHead * sinH), _instQuat, _oneScale);
           headInst.setMatrixAt(idx, _instMatrix);
-          _instMatrix.makeTranslation(side * 6.0, 0.02, z);
+          _instMatrix.compose(_instPos.set(_hProj.x + uPool * cosH, _hProj.y + 0.03, _hProj.z + uPool * sinH), _instQuat, _oneScale);
           poolInst.setMatrixAt(idx, _instMatrix);
-          _instMatrix.makeTranslation(side * (GUARDRAIL_X - 2.0), 4.52, z);
+          _instMatrix.compose(_instPos.set(_hProj.x + uHead * cosH, _hProj.y + 4.52, _hProj.z + uHead * sinH), _instQuat, _oneScale);
           coneInst.setMatrixAt(idx, _instMatrix);
-          lampHaloPositions[idx * 3] = side * (GUARDRAIL_X - 2.0);
-          lampHaloPositions[idx * 3 + 1] = 8.88;
-          lampHaloPositions[idx * 3 + 2] = z;
+          lampHaloPositions[idx * 3] = _hProj.x + uHead * cosH;
+          lampHaloPositions[idx * 3 + 1] = _hProj.y + 8.88;
+          lampHaloPositions[idx * 3 + 2] = _hProj.z + uHead * sinH;
         }
       }
     }
@@ -2509,15 +2471,22 @@ export function createScene(canvas, options = {}) {
     coneInst.instanceMatrix.needsUpdate = true;
     lampHaloGeo.attributes.position.needsUpdate = true;
 
+    // Leapfrog dynamic overhead PointLights along the curved road (also illuminating Al-Azhar Tunnel in Day mode!)
     const nearLightZ = -18 + lightOffset;
-    if (rearViewActive) {
-      dynamicLightA.position.set(physicsState.x * 0.45, 8.6, nearLightZ);
-      dynamicLightB.position.set(physicsState.x * 0.45, 8.6, nearLightZ + LIGHT_SPACING);
-      dynamicLightC.position.set(physicsState.x * 0.45, 8.6, nearLightZ + LIGHT_SPACING * 2);
-    } else {
-      dynamicLightA.position.set(physicsState.x * 0.45, 8.6, nearLightZ);
-      dynamicLightB.position.set(physicsState.x * 0.45, 8.6, nearLightZ - LIGHT_SPACING);
-      dynamicLightC.position.set(physicsState.x * 0.45, 8.6, nearLightZ + LIGHT_SPACING);
+    const dsLightA = -nearLightZ;
+    const dsLightB = rearViewActive ? dsLightA - LIGHT_SPACING : dsLightA + LIGHT_SPACING;
+    const dsLightC = rearViewActive ? dsLightA - LIGHT_SPACING * 2 : dsLightA - LIGHT_SPACING;
+    projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightA, _hProj);
+    dynamicLightA.position.set(_hProj.x, _hProj.y, _hProj.z);
+    projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightB, _hProj);
+    dynamicLightB.position.set(_hProj.x, _hProj.y, _hProj.z);
+    projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightC, _hProj);
+    dynamicLightC.position.set(_hProj.x, _hProj.y, _hProj.z);
+    if (envMode === 'day') {
+      const tunLightBoost = inTunnel * 54;
+      dynamicLightA.intensity = tunLightBoost;
+      dynamicLightB.intensity = tunLightBoost * 0.9;
+      dynamicLightC.intensity = tunLightBoost * 0.75;
     }
 
     // Keep tight real-time shadow frustum centered cleanly on the player car
@@ -2529,45 +2498,86 @@ export function createScene(canvas, options = {}) {
     moonDir.target.position.set(physicsState.x, 0, 0);
     moonDir.target.updateMatrixWorld();
 
-    // 4. Scroll overhead highway gantries (skip gantry overlapping Staging Area exit at W=46)
+    // 4. Scroll bilingual zone-aware overhead highway gantries along curves (hidden inside Staging Area & Tunnel!)
     const gantryOffset = posMod(dist, GANTRY_LOOP);
     for (let i = 0; i < GANTRY_COUNT; i++) {
       const z = wrapLoopZ(-60 - i * GANTRY_SPACING + gantryOffset, GANTRY_LOOP, 32, rearViewActive);
-      const worldW = dist - z;
-      gantries[i].visible = !(worldW > STAGING_BACK_W - 6 && worldW < STAGING_MERGE_END_W + 6);
-      gantries[i].position.z = z;
+      const ds = -z;
+      const worldW = dist + ds;
+      const csW = wrapCircuitDistance(Math.max(0, worldW));
+      const inStaging = worldW > STAGING_BACK_W - 6 && worldW < STAGING_MERGE_END_W + 6;
+      const nearTunnel = worldW >= 2000 && csW > TUNNEL_START - 48 && csW < TUNNEL_END + 48;
+      gantries[i].visible = !inStaging && !nearTunnel;
+      if (gantries[i].visible) {
+        projectHighwayPoint(0, 0, ds, _hProj);
+        gantries[i].position.set(_hProj.x, _hProj.y, _hProj.z);
+        gantries[i].rotation.order = 'YXZ';
+        gantries[i].rotation.y = -_hProj.heading;
+        gantries[i].rotation.x = _hProj.pitch;
+        const sm = gantries[i].userData.signMesh;
+        if (sm) {
+          const wantMat = highwayScenery.getGantrySignMaterial(worldW);
+          if (sm.material !== wantMat) sm.material = wantMat;
+        }
+      }
     }
 
-    // 4b. Scroll realistic multi-tier instanced metropolitan skyline + rooftop spires & aviation beacons
+    // 4b. Scroll Cairo Downtown skyscrapers ONLY within Cairo Downtown (hidden smoothly across Bridge/Tunnel/Desert/Corniche!)
+    const playerCs = wrapCircuitDistance(Math.max(0, dist));
+    const showHorizonCity = playerCs < 1180 || playerCs > 5900;
     const cityShift = posMod(dist * 0.85, CITY_LOOP);
+    const isCairoFlankWorld = (wS) => {
+      if (wS < 1180) return true;
+      const cs = wrapCircuitDistance(wS);
+      return cs < 1160 || cs > 6640;
+    };
+
     const updateTowerInst = (list, instMesh) => {
       for (let i = 0; i < list.length; i++) {
         const t = list[i];
-        let z = rearViewActive ? -t.baseZ : t.baseZ;
-        if (!t.isHorizon) {
-          z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
+        if (t.isHorizon) {
+          if (!showHorizonCity) {
+            _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+            instMesh.setMatrixAt(i * 2, _instMatrix);
+            instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
+            continue;
+          }
+          const hz = rearViewActive ? -t.baseZ : t.baseZ;
+          _instMatrix.compose(_instPos.set(t.x, t.h * 0.5 - 2, hz), _instQuat.identity(), _instScale.set(t.w, t.h, t.d));
+          instMesh.setMatrixAt(i * 2, _instMatrix);
+          if (t.hasCrown) {
+            const ch = Math.max(6, t.h * 0.18);
+            _instMatrix.compose(_instPos.set(t.x, t.h + ch * 0.5 - 2.2, hz), _instQuat.identity(), _instScale.set(t.w * 0.68, ch, t.d * 0.68));
+            instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
+          } else {
+            _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+            instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
+          }
+          continue;
         }
-        // Main shaft
-        _instMatrix.compose(
-          _instPos.set(t.x, t.h * 0.5 - 1, z),
-          _instQuat,
-          _instScale.set(t.w, t.h, t.d)
-        );
+
+        const z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
+        const ds = -z;
+        const worldW = dist + ds;
+        if (ds > 350 || ds < -330 || !isCairoFlankWorld(worldW)) {
+          _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+          instMesh.setMatrixAt(i * 2, _instMatrix);
+          instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
+          continue;
+        }
+
+        projectHighwayPoint(t.x, 0, ds, _hProj);
+        _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
+        _instQuat.setFromEuler(_instEuler);
+        _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h * 0.5 - 1, _hProj.z), _instQuat, _instScale.set(t.w, t.h, t.d));
         instMesh.setMatrixAt(i * 2, _instMatrix);
 
-        // Stepped upper crown / penthouse tier
         if (t.hasCrown) {
-          const cw = t.w * 0.68;
-          const cd = t.d * 0.68;
           const ch = Math.max(6, t.h * 0.18);
-          _instMatrix.compose(
-            _instPos.set(t.x, t.h + ch * 0.5 - 1.2, z),
-            _instQuat,
-            _instScale.set(cw, ch, cd)
-          );
+          _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h + ch * 0.5 - 1.2, _hProj.z), _instQuat, _instScale.set(t.w * 0.68, ch, t.d * 0.68));
           instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
         } else {
-          _instMatrix.compose(_instPos.set(0, -100, 0), _instQuat, _zeroScale);
+          _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat, _zeroScale);
           instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
         }
       }
@@ -2579,22 +2589,44 @@ export function createScene(canvas, options = {}) {
 
     for (let i = 0; i < spireSpecs.length; i++) {
       const t = spireSpecs[i];
-      let z = rearViewActive ? -t.baseZ : t.baseZ;
-      if (!t.isHorizon) {
-        z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
+      if (t.isHorizon) {
+        if (!showHorizonCity) {
+          _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+          spireInst.setMatrixAt(i, _instMatrix);
+          beaconPositions[i * 3] = 0;
+          beaconPositions[i * 3 + 1] = -140;
+          beaconPositions[i * 3 + 2] = 0;
+          continue;
+        }
+        const hz = rearViewActive ? -t.baseZ : t.baseZ;
+        const topY = t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 2.2;
+        const spireH = 12 + (i % 4) * 4;
+        _instMatrix.compose(_instPos.set(t.x, topY + spireH * 0.5, hz), _instQuat.identity(), _instScale.set(1, spireH, 1));
+        spireInst.setMatrixAt(i, _instMatrix);
+        beaconPositions[i * 3] = t.x;
+        beaconPositions[i * 3 + 1] = topY + spireH + 0.4;
+        beaconPositions[i * 3 + 2] = hz;
+        continue;
       }
-      const topY = t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 1.2;
-      const spireH = 12 + (i % 4) * 4;
-      _instMatrix.compose(
-        _instPos.set(t.x, topY + spireH * 0.5, z),
-        _instQuat,
-        _instScale.set(1, spireH, 1)
-      );
-      spireInst.setMatrixAt(i, _instMatrix);
 
-      beaconPositions[i * 3] = t.x;
+      const z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
+      const ds = -z;
+      if (ds > 350 || ds < -330 || !isCairoFlankWorld(dist + ds)) {
+        _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+        spireInst.setMatrixAt(i, _instMatrix);
+        beaconPositions[i * 3] = 0;
+        beaconPositions[i * 3 + 1] = -140;
+        beaconPositions[i * 3 + 2] = 0;
+        continue;
+      }
+      projectHighwayPoint(t.x, 0, ds, _hProj);
+      const topY = _hProj.y + t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 1.2;
+      const spireH = 12 + (i % 4) * 4;
+      _instMatrix.compose(_instPos.set(_hProj.x, topY + spireH * 0.5, _hProj.z), _instQuat.identity(), _instScale.set(1, spireH, 1));
+      spireInst.setMatrixAt(i, _instMatrix);
+      beaconPositions[i * 3] = _hProj.x;
       beaconPositions[i * 3 + 1] = topY + spireH + 0.4;
-      beaconPositions[i * 3 + 2] = z;
+      beaconPositions[i * 3 + 2] = _hProj.z;
     }
     spireInst.instanceMatrix.needsUpdate = true;
     beaconGeo.attributes.position.needsUpdate = true;
@@ -2605,23 +2637,37 @@ export function createScene(canvas, options = {}) {
     if (crownAccentInst.visible) {
       for (let i = 0; i < crownAccentSpecs.length; i++) {
         const t = crownAccentSpecs[i];
-        let z = rearViewActive ? -t.baseZ : t.baseZ;
-        if (!t.isHorizon) {
-          z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
+        if (t.isHorizon) {
+          if (!showHorizonCity) {
+            _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+            crownAccentInst.setMatrixAt(i, _instMatrix);
+            continue;
+          }
+          const hz = rearViewActive ? -t.baseZ : t.baseZ;
+          const ch = Math.max(6, t.h * 0.18);
+          _instMatrix.compose(_instPos.set(t.x, t.h + ch - 2.5, hz), _instQuat.identity(), _instScale.set(t.w * 0.70, 0.55, t.d * 0.70));
+          crownAccentInst.setMatrixAt(i, _instMatrix);
+          continue;
         }
+        const z = wrapLoopZ(t.baseZ + cityShift, CITY_LOOP, 42, rearViewActive);
+        const ds = -z;
+        if (ds > 350 || ds < -330 || !isCairoFlankWorld(dist + ds)) {
+          _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+          crownAccentInst.setMatrixAt(i, _instMatrix);
+          continue;
+        }
+        projectHighwayPoint(t.x, 0, ds, _hProj);
+        _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
+        _instQuat.setFromEuler(_instEuler);
         const ch = Math.max(6, t.h * 0.18);
-        const topY = t.h + ch - 1.5;
-        _instMatrix.compose(
-          _instPos.set(t.x, topY, z),
-          _instQuat,
-          _instScale.set(t.w * 0.70, 0.55, t.d * 0.70)
-        );
+        _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h + ch - 1.5, _hProj.z), _instQuat, _instScale.set(t.w * 0.70, 0.55, t.d * 0.70));
         crownAccentInst.setMatrixAt(i, _instMatrix);
       }
       crownAccentInst.instanceMatrix.needsUpdate = true;
     }
 
-    // 4c. Animate 3D falling rain streaks when Rain mode is active (1 draw call, zero allocs!)
+    // 4c. Animate 3D falling rain streaks when Rain mode is active (paused automatically inside Al-Azhar Tunnel!)
+    rainLines.visible = envMode === 'rain' && inTunnel < 0.35;
     if (rainLines.visible) {
       const px = physicsState.x;
       const forwardDz = Math.max(4, physicsState.speed) * dt;
@@ -2664,9 +2710,12 @@ export function createScene(canvas, options = {}) {
       rainPosAttr.needsUpdate = true;
     }
 
-    // 5. Update player coupe transform, wheel steering/spin & dynamic lighting
+    // 5. Update player coupe transform (follows road slope cleanly!), wheel steering/spin & dynamic lighting
+    const roadPitch = Math.atan(physicsState.roadSlope || 0);
     playerCar.root.position.set(physicsState.x, 0, 0);
+    playerCar.root.rotation.order = 'YXZ';
     playerCar.root.rotation.y = physicsState.yawVisual;
+    playerCar.root.rotation.x = roadPitch;
 
     // Subtle chassis vibration at high speed + suspension pitch & roll
     const engineVib = Math.sin(dist * 0.8) * 0.004 * Math.min(1, speed / 70);
@@ -2930,49 +2979,54 @@ export function createScene(canvas, options = {}) {
     const shakeY = (Math.random() - 0.5) * 2 * shakeAmp * 0.7;
 
     if (rearViewActive) {
-      // Rear POV (Hold V): crisp look-behind view tailored to your active camera mode to see friends & traffic behind you!
+      // Rear POV (Hold V): tracks curved/hilly road smoothly behind you!
       if (mode === 'CHASE') {
         playerCar.root.visible = true;
         camCurrentX += (physicsState.x * 0.88 - camCurrentX) * Math.min(1, 10 * dt);
-        _camPos.set(camCurrentX + shakeX, 2.42 - speedRatio * 0.1 + shakeY, -(6.15 + speedRatio * 0.5));
-        _camLook.set(physicsState.x * 0.96, 0.92, 26);
+        projectHighwayPoint(camCurrentX, 2.42 - speedRatio * 0.1, 6.15 + speedRatio * 0.5, _hProj);
+        projectHighwayPoint(physicsState.x * 0.94, 0.92, -26, _hProj2);
+        _camPos.set(_hProj.x + shakeX, _hProj.y + shakeY, _hProj.z);
+        _camLook.set(_hProj2.x, _hProj2.y, _hProj2.z);
         const targetFov = 64 + speedRatio * 20;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       } else if (mode === 'DRIVER') {
-        // Unobstructed rear-mirror / rear-deck look-behind POV
         playerCar.root.visible = true;
         camCurrentX = physicsState.x;
         const deckY = playerCar.dims ? Math.max(1.24, playerCar.dims.y * 0.96) : 1.32;
-        _camPos.set(physicsState.x + shakeX * 0.3, deckY + shakeY * 0.3, 1.38);
-        _camLook.set(physicsState.x + physicsState.yawVisual * 10, deckY - 0.32, 34);
+        projectHighwayPoint(physicsState.x, deckY - 0.32, -32, _hProj2);
+        _camPos.set(physicsState.x + shakeX * 0.3, deckY - 1.38 * Math.sin(roadPitch) + shakeY * 0.3, 1.38);
+        _camLook.set(_hProj2.x + physicsState.yawVisual * 8, _hProj2.y, _hProj2.z);
         const targetFov = 70 + speedRatio * 14;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       } else if (mode === 'HOOD') {
         playerCar.root.visible = true;
         camCurrentX = physicsState.x;
         const hoodY = playerCar.dims ? Math.max(1.32, playerCar.dims.y * 1.0) : 1.38;
-        _camPos.set(physicsState.x + shakeX * 0.4, hoodY + shakeY * 0.4, 0.95);
-        _camLook.set(physicsState.x + physicsState.yawVisual * 12, hoodY - 0.38, 34);
+        projectHighwayPoint(physicsState.x, hoodY - 0.38, -32, _hProj2);
+        _camPos.set(physicsState.x + shakeX * 0.4, hoodY - 0.95 * Math.sin(roadPitch) + shakeY * 0.4, 0.95);
+        _camLook.set(_hProj2.x + physicsState.yawVisual * 10, _hProj2.y, _hProj2.z);
         const targetFov = 70 + speedRatio * 18;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       } else {
-        // Rear BUMPER look-back
         playerCar.root.visible = false;
         camCurrentX = physicsState.x;
-        _camPos.set(physicsState.x + shakeX * 0.4, 0.68 + shakeY * 0.4, 2.25);
-        _camLook.set(physicsState.x + physicsState.yawVisual * 12, 0.62, 36);
+        projectHighwayPoint(physicsState.x, 0.62, -34, _hProj2);
+        _camPos.set(physicsState.x + shakeX * 0.4, 0.68 - 2.25 * Math.sin(roadPitch) + shakeY * 0.4, 2.25);
+        _camLook.set(_hProj2.x + physicsState.yawVisual * 10, _hProj2.y, _hProj2.z);
         const targetFov = 72 + speedRatio * 18;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       }
     } else if (mode === 'CHASE') {
       playerCar.root.visible = true;
       camCurrentX += (physicsState.x * 0.88 - camCurrentX) * Math.min(1, 9.5 * dt);
-      _camPos.set(camCurrentX + shakeX, 2.58 - speedRatio * 0.14 + shakeY, 6.2 + speedRatio * 0.55);
-      _camLook.set(physicsState.x * 0.96 - physicsState.slipAngle * 2.2, 0.84, -20);
+      projectHighwayPoint(camCurrentX, 2.58 - speedRatio * 0.14, -(6.2 + speedRatio * 0.55), _hProj);
+      projectHighwayPoint(physicsState.x * 0.94 - physicsState.slipAngle * 2.2, 0.88, 24, _hProj2);
+      _camPos.set(_hProj.x + shakeX, _hProj.y + shakeY, _hProj.z);
+      _camLook.set(_hProj2.x, _hProj2.y, _hProj2.z);
       const targetFov = 62 + speedRatio * 23;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 7 * dt);
     } else if (isDriverPov) {
-      // First-person interior Driver Seat POV (LHD on Ateca/M8/M4 GT3, RHD on JDM GT-R R34!)
+      // First-person interior Driver Seat POV (follows road pitch & curves cleanly!)
       playerCar.root.visible = true;
       camCurrentX = physicsState.x;
       const eye = playerCar.driverEye || [-0.36, 1.04, 0.08];
@@ -2981,16 +3035,17 @@ export function createScene(canvas, options = {}) {
       const sinY = Math.sin(yaw);
       const headLeanX = Math.max(-0.028, Math.min(0.028, -physicsState.vx * 0.0022));
       const lx = eye[0] + headLeanX;
-      const ly = eye[1] + engineVib - physicsState.pitch * eye[2] + shakeY * 0.14;
       const lz = eye[2];
+      const ly = eye[1] + engineVib - (physicsState.pitch + roadPitch) * lz + shakeY * 0.14;
       const wx = physicsState.x + lx * cosY + lz * sinY;
       const wz = -lx * sinY + lz * cosY;
       _camPos.set(wx + shakeX * 0.14, ly, wz);
+      projectHighwayPoint(physicsState.x + lx, eye[1] - 0.12, 34, _hProj2);
       const lookYaw = yaw - physicsState.steerAngle * 0.055;
       _camLook.set(
-        wx - Math.sin(lookYaw) * 36,
-        ly - 0.10 + physicsState.pitch * 6.5,
-        wz - Math.cos(lookYaw) * 36
+        _hProj2.x - Math.sin(lookYaw) * 14,
+        _hProj2.y + physicsState.pitch * 5.0,
+        _hProj2.z
       );
       const targetFov = 68 + speedRatio * 14;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
@@ -2998,16 +3053,18 @@ export function createScene(canvas, options = {}) {
       playerCar.root.visible = true;
       camCurrentX = physicsState.x;
       const hoodY = playerCar.dims ? Math.max(1.28, playerCar.dims.y * 0.96) : 1.34;
-      _camPos.set(physicsState.x + shakeX * 0.45, hoodY + shakeY * 0.45, -0.32);
-      _camLook.set(physicsState.x - physicsState.yawVisual * 14, hoodY - 0.44, -32);
+      projectHighwayPoint(physicsState.x, hoodY - 0.44, 32, _hProj2);
+      _camPos.set(physicsState.x + shakeX * 0.45, hoodY + 0.32 * Math.sin(roadPitch) + shakeY * 0.45, -0.32);
+      _camLook.set(_hProj2.x - physicsState.yawVisual * 12, _hProj2.y, _hProj2.z);
       const targetFov = 68 + speedRatio * 20;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
     } else {
       // BUMPER
       playerCar.root.visible = false;
       camCurrentX = physicsState.x;
-      _camPos.set(physicsState.x + shakeX * 0.4, 0.62 + shakeY * 0.4, -2.15);
-      _camLook.set(physicsState.x - physicsState.yawVisual * 14, 0.56, -34);
+      projectHighwayPoint(physicsState.x, 0.56, 34, _hProj2);
+      _camPos.set(physicsState.x + shakeX * 0.4, 0.62 + 2.15 * Math.sin(roadPitch) + shakeY * 0.4, -2.15);
+      _camLook.set(_hProj2.x - physicsState.yawVisual * 12, _hProj2.y, _hProj2.z);
       const targetFov = 72 + speedRatio * 20;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
     }
@@ -3015,8 +3072,9 @@ export function createScene(canvas, options = {}) {
     camera.position.copy(_camPos);
     camera.lookAt(_camLook);
 
-    // Subtle banking roll into aggressive weaves (gentler inside cockpit; mirrored properly in Rear POV)
-    const baseBank = isDriverPov ? physicsState.roll * 0.42 : -physicsState.vx * 0.0045;
+    // Subtle banking roll into aggressive weaves & sweeping highway curves
+    const curveRoll = Math.max(-0.036, Math.min(0.036, (physicsState.roadCurvature || 0) * speed * 0.32));
+    const baseBank = (isDriverPov ? physicsState.roll * 0.42 : -physicsState.vx * 0.0045) + curveRoll;
     const targetBank = rearViewActive ? -baseBank : baseBank;
     camCurrentRoll += (targetBank - camCurrentRoll) * Math.min(1, 8 * dt);
     camera.rotation.z += camCurrentRoll;

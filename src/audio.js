@@ -24,7 +24,11 @@ export function createAudio(initialCarId = 'ateca') {
     if (muted || volume <= 0.001) return 0;
     return Math.pow(volume, 1.35) * 0.96;
   }
-  let sfxBus = null; // Shared exhaust + shift gunshot bus feeding dry + highway slapback reflection
+  let sfxBus = null; // Shared exhaust + shift gunshot bus feeding dry + highway/tunnel slapback reflection
+  let slapDelayNode = null;
+  let slapFilterNode = null;
+  let slapWetNode = null;
+  let slapFeedbackNode = null;
   let cutGain = null;
   let engineBusGain = null;
   let engineLowpass = null;
@@ -337,6 +341,11 @@ export function createAudio(initialCarId = 'ateca') {
       const slapFeedback = ctx.createGain();
       slapFeedback.gain.value = 0.2;
 
+      slapDelayNode = slapDelay;
+      slapFilterNode = slapFilter;
+      slapWetNode = slapWet;
+      slapFeedbackNode = slapFeedback;
+
       sfxBus.connect(slapDelay);
       slapDelay.connect(slapFilter);
       slapFilter.connect(slapWet);
@@ -625,6 +634,14 @@ export function createAudio(initialCarId = 'ateca') {
     }
 
     const now = ctx.currentTime;
+    // Dynamic Al-Azhar Tunnel echo & metallic concrete resonance!
+    if (slapWetNode && slapFeedbackNode && slapDelayNode && slapFilterNode) {
+      const tun = Math.max(0, Math.min(1, physicsState.inTunnel || 0));
+      slapDelayNode.delayTime.setTargetAtTime(0.034 + tun * 0.034, now, 0.14);
+      slapFilterNode.frequency.setTargetAtTime(1850 + tun * 1050, now, 0.14);
+      slapWetNode.gain.setTargetAtTime(0.21 + tun * 0.36, now, 0.12);
+      slapFeedbackNode.gain.setTargetAtTime(0.20 + tun * 0.33, now, 0.12);
+    }
     const rpmVal = physicsState.rpmValue || 1000 + physicsState.rpm * 7500;
     const rpmNorm = physicsState.rpm;
     const blipMax = carId === 'm4gt3' ? 0.14 : 0.15;
