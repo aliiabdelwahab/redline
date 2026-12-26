@@ -21,6 +21,7 @@ import {
   getFeatheredShadowTexture,
   getDualHeadlightBeamTexture,
 } from './carModels.js';
+import { attachCarLicensePlates } from './licensePlate.js';
 
 export const CAMERA_MODES = Object.freeze(['CHASE', 'DRIVER', 'HOOD', 'BUMPER']);
 export const BEAM_MODES = Object.freeze(['LOW', 'HIGH', 'STROBE']);
@@ -1002,6 +1003,11 @@ function buildPlaceholderCar(spec, glowTexWarm, glowTexRed) {
   const brakeR = new THREE.Mesh(brakeGeo, brakeLightMat);
   brakeR.position.set(w * 0.32, 0.72, halfL + 0.01);
   bodyGroup.add(tailBar, brakeL, brakeR);
+
+  attachCarLicensePlates(bodyGroup, {
+    rear: { pos: [0, 0.50, halfL + 0.005], size: [0.30, 0.164], tiltX: 0 },
+    front: { pos: [0, 0.46, -halfL - 0.005], size: [0.28, 0.153], tiltX: 0 },
+  }, { castShadow: false, receiveShadow: true });
 
   const tailGlowMat = new THREE.SpriteMaterial({
     map: glowTexRed,

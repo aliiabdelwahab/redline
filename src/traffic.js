@@ -12,6 +12,7 @@ import {
   instantiateTrafficCar,
   getFeatheredShadowTexture,
 } from './carModels.js';
+import { attachCarLicensePlates } from './licensePlate.js';
 
 const POOL_SIZE = 28;
 const SPAWN_Z_MIN = -265;
@@ -144,6 +145,12 @@ function buildTrafficMesh(spec, paintHex, shared) {
   blinkR.position.set(spec.w * 0.45, 0.66, spec.l * 0.5 + 0.02);
   blinkR.visible = false;
   root.add(blinkL, blinkR);
+
+  // Blank Egyptian license plates on procedural fallback traffic meshes
+  attachCarLicensePlates(root, {
+    rear: { pos: [0, 0.52, spec.l * 0.5 + 0.005], size: [0.30, 0.164], tiltX: 0 },
+    front: { pos: [0, 0.48, -spec.l * 0.5 - 0.005], size: [0.28, 0.153], tiltX: 0 },
+  }, { castShadow: false, receiveShadow: true });
 
   // 4 Simple dark wheels
   const wheelZ = spec.l * 0.31;

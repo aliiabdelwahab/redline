@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { attachCarLicensePlates } from './licensePlate.js';
 
 // ============================================================================
 // Redline 3D GLB Car Asset Loader, Auto-Normalizer, Wheel Rigger & PBR Enhancer
@@ -50,6 +51,11 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     exhaustZ: 2.04,
     flameStyle: 'ateca',
     shadowScale: [2.36, 4.88],
+    hidePlateMatch: /MATRICULA/i,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.870, 1.966], size: [0.30, 0.164], tiltX: -0.356 }),
+      front: Object.freeze({ pos: [0, 0.520, -2.064], size: [0.28, 0.153], tiltX: 0.05 }),
+    }),
   }),
   r34: Object.freeze({
     url: './assets/models/r34.glb',
@@ -75,6 +81,10 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     exhaustZ: 2.22,
     flameStyle: 'r34',
     shadowScale: [2.36, 5.10],
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.435, 2.181], size: [0.295, 0.161], tiltX: -0.18 }),
+      front: Object.freeze({ pos: [0, 0.430, -2.246], size: [0.265, 0.145], tiltX: 0 }),
+    }),
   }),
   m8: Object.freeze({
     url: './assets/models/m8.glb',
@@ -101,6 +111,11 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     exhaustZ: 2.34,
     flameStyle: 'm8',
     shadowScale: [2.52, 5.42],
+    hidePlateMatch: /LicensePlate/i,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.495, 2.235], size: [0.29, 0.155], tiltX: -0.274 }),
+      front: Object.freeze({ pos: [0, 0.365, -2.340], size: [0.26, 0.142], tiltX: 0 }),
+    }),
   }),
   m4gt3: Object.freeze({
     url: './assets/models/m4gt3.glb',
@@ -127,6 +142,10 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     exhaustZ: 2.38,
     flameStyle: 'm4gt3',
     shadowScale: [2.52, 5.52],
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.638, 2.244], size: [0.28, 0.152], tiltX: -0.252 }),
+      front: Object.freeze({ pos: [0, 0.405, -2.384], size: [0.27, 0.147], tiltX: 0.10 }),
+    }),
   }),
   supra: Object.freeze({
     url: './assets/models/supra.glb',
@@ -153,6 +172,10 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     exhaustZ: 2.18,
     flameStyle: 'supra',
     shadowScale: [2.36, 5.06],
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.435, 2.174], size: [0.285, 0.155], tiltX: 0 }),
+      front: Object.freeze({ pos: [0, 0.280, -2.212], size: [0.255, 0.139], tiltX: 0.04 }),
+    }),
   }),
   r8: Object.freeze({
     url: './assets/models/r8.glb',
@@ -179,6 +202,11 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     exhaustZ: 2.12,
     flameStyle: 'r8',
     shadowScale: [2.46, 5.02],
+    hidePlateMatch: /ManufacturerPlate/i,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0.007, 0.585, 2.095], size: [0.29, 0.156], tiltX: -0.252 }),
+      front: Object.freeze({ pos: [0.007, 0.420, -2.184], size: [0.265, 0.144], tiltX: -0.10 }),
+    }),
   }),
   amggt: Object.freeze({
     url: './assets/models/amggt.glb',
@@ -205,6 +233,11 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     exhaustZ: 2.12,
     flameStyle: 'amggt',
     shadowScale: [2.52, 5.14],
+    hidePlateMatch: /M_LicensePlate/i,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0.014, 0.587, 2.124], size: [0.285, 0.154], tiltX: -0.07 }),
+      front: Object.freeze({ pos: [0.014, 0.358, -2.148], size: [0.245, 0.134], tiltX: 0.04 }),
+    }),
   }),
   m4csl: Object.freeze({
     url: './assets/models/m4csl.glb',
@@ -232,6 +265,11 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     exhaustZ: 2.34,
     flameStyle: 'm4csl',
     shadowScale: [2.46, 5.34],
+    hidePlateMatch: /^Object_690$|^Object_691$/,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.742, 2.262], size: [0.31, 0.168], tiltX: -0.258 }),
+      front: Object.freeze({ pos: [0, 0.415, -2.339], size: [0.275, 0.150], tiltX: 0.10 }),
+    }),
   }),
 });
 
@@ -250,6 +288,11 @@ export const TRAFFIC_MODEL_CONFIGS = Object.freeze([
     glassMatch: /Kaca|TransLampu/i,
     tireMatch: /ban_Material/i,
     lightY: 0.68,
+    hidePlateMatch: /^license_/i,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.840, 2.147], size: [0.30, 0.164], tiltX: -0.20 }),
+      front: Object.freeze({ pos: [0, 0.470, -2.228], size: [0.28, 0.153], tiltX: 0 }),
+    }),
   }),
   Object.freeze({
     type: 'sedan2',
@@ -265,6 +308,10 @@ export const TRAFFIC_MODEL_CONFIGS = Object.freeze([
     glassMatch: /vidrios/i,
     tireMatch: /Mold-Tech/i,
     lightY: 0.70,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.795, 2.273], size: [0.30, 0.164], tiltX: -0.21 }),
+      front: Object.freeze({ pos: [0, 0.440, -2.364], size: [0.28, 0.153], tiltX: -0.04 }),
+    }),
   }),
   Object.freeze({
     type: 'coupe',
@@ -279,6 +326,10 @@ export const TRAFFIC_MODEL_CONFIGS = Object.freeze([
     glassMatch: /^glass$/i,
     tireMatch: /wheel_rubber/i,
     lightY: 0.64,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.725, 2.058], size: [0.29, 0.158], tiltX: -0.16 }),
+      front: Object.freeze({ pos: [0, 0.525, -2.092], size: [0.275, 0.150], tiltX: -0.12 }),
+    }),
   }),
   Object.freeze({
     type: 'suv',
@@ -296,6 +347,11 @@ export const TRAFFIC_MODEL_CONFIGS = Object.freeze([
     glassMatch: /glass_w|glass11/i,
     tireMatch: /Rubber_Rough/i,
     lightY: 0.86,
+    hidePlateMatch: /^desirefxme_002_|^desirefxme_003_/i,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [0, 0.965, 2.148], size: [0.30, 0.164], tiltX: -0.274 }),
+      front: Object.freeze({ pos: [0, 0.540, -2.256], size: [0.28, 0.153], tiltX: -0.10 }),
+    }),
   }),
   Object.freeze({
     type: 'van',
@@ -310,6 +366,10 @@ export const TRAFFIC_MODEL_CONFIGS = Object.freeze([
     glassMatch: /^glass$/i,
     tireMatch: /wheel_rubber/i,
     lightY: 0.92,
+    plates: Object.freeze({
+      rear: Object.freeze({ pos: [-0.425, 0.855, 2.573], size: [0.31, 0.169], tiltX: 0 }),
+      front: Object.freeze({ pos: [0, 0.535, -2.694], size: [0.30, 0.164], tiltX: 0 }),
+    }),
   }),
 ]);
 
@@ -1500,6 +1560,20 @@ function buildPlayerRigShell(config, glowTexWarm, glowTexRed) {
   };
 }
 
+// Hide baked original license plate meshes in GLB models before merging so Egyptian plates mount cleanly
+function hideExistingPlateMeshes(container, config) {
+  if (!config || !config.hidePlateMatch) return;
+  const pattern = config.hidePlateMatch;
+  container.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const mNames = mats.map((m) => (m && m.name ? m.name : '')).join(' ');
+    if (pattern.test(obj.name || '') || pattern.test(mNames)) {
+      obj.visible = false;
+    }
+  });
+}
+
 // ============================================================================
 // Public Loaders: Cached Merged Player Prototypes, Remote Car Rigs & Traffic Pool
 // ============================================================================
@@ -1520,6 +1594,7 @@ export function loadPlayerCarPrototype(carId) {
     if (!rawScene) return null;
 
     const { container, dims } = normalizeModelTransform(rawScene, config);
+    hideExistingPlateMeshes(container, config);
     const { headlightMats, taillightMats, brakeLightMats, glassMats } = enhanceCarMaterials(container, config, {
       isPlayer: true,
       castShadow: true,
@@ -1569,6 +1644,12 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
     rig.bodyGroup.add(mesh);
   }
 
+  // Mount blank Egyptian front & rear license plates on the car body
+  const licensePlates = attachCarLicensePlates(rig.bodyGroup, proto.config.plates, {
+    castShadow: false,
+    receiveShadow: true,
+  });
+
   // Rigged interior steering wheel (rotates with steerAngle in Driver POV!)
   let steeringWheelSpin = null;
   if (proto.steeringWheelProto) {
@@ -1608,6 +1689,7 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
 
   return {
     ...rig,
+    licensePlates,
     steerPivots,
     spinMeshes,
     steeringWheelSpin,
@@ -1752,6 +1834,15 @@ export async function loadRemoteCarRig(carId, glowTexWarm, glowTexRed) {
     bodyGroup.add(mesh);
   }
 
+  // Mount blank Egyptian front & rear license plates on remote multiplayer cars
+  const licensePlates = attachCarLicensePlates(bodyGroup, config.plates, {
+    castShadow: false,
+    receiveShadow: false,
+    ownedMaterials,
+    ownedGeometries,
+    ghostMaterials,
+  });
+
   // Include interior steering wheel statically on remote rigs as well
   if (proto.steeringWheelProto) {
     const swp = proto.steeringWheelProto;
@@ -1799,6 +1890,7 @@ export async function loadRemoteCarRig(carId, glowTexWarm, glowTexRed) {
   return {
     root,
     bodyGroup,
+    licensePlates,
     steerPivots,
     spinMeshes,
     brakeLightMats: brakeLightMats.length > 0 ? brakeLightMats : taillightMats,
@@ -1828,12 +1920,17 @@ export async function loadTrafficPrototype(specIndex) {
     if (!rawScene) return null;
 
     const { container, dims } = normalizeModelTransform(rawScene, cfg);
+    hideExistingPlateMeshes(container, cfg);
     enhanceCarMaterials(container, cfg, {
       isPlayer: false,
       castShadow: false,
       receiveShadow: true,
     });
     mergeMeshesByMaterial(container, {
+      castShadow: false,
+      receiveShadow: true,
+    });
+    attachCarLicensePlates(container, cfg.plates, {
       castShadow: false,
       receiveShadow: true,
     });

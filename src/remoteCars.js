@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { loadRemoteCarRig, getFeatheredShadowTexture } from './carModels.js';
+import { attachCarLicensePlates } from './licensePlate.js';
 
 function createGlowTexture(inner, mid, outer) {
   const c = document.createElement('canvas');
@@ -125,6 +126,19 @@ function buildFallbackRemoteCar(colorHex, shadowGeo, shadowMat) {
     baseDepthWrite: mat.depthWrite !== undefined ? mat.depthWrite : true,
   }));
 
+  const ownedPlateMats = [];
+  const ownedPlateGeos = [];
+  attachCarLicensePlates(bodyGroup, {
+    rear: { pos: [0, 0.48, 2.28], size: [0.30, 0.164], tiltX: 0 },
+    front: { pos: [0, 0.46, -2.28], size: [0.28, 0.153], tiltX: 0 },
+  }, {
+    castShadow: false,
+    receiveShadow: false,
+    ownedMaterials: ownedPlateMats,
+    ownedGeometries: ownedPlateGeos,
+    ghostMaterials,
+  });
+
   const dispose = () => {
     lowerGeo.dispose();
     cabinGeo.dispose();
@@ -134,6 +148,8 @@ function buildFallbackRemoteCar(colorHex, shadowGeo, shadowMat) {
     cabinMat.dispose();
     tailMat.dispose();
     headMat.dispose();
+    for (let i = 0; i < ownedPlateGeos.length; i++) ownedPlateGeos[i].dispose();
+    for (let i = 0; i < ownedPlateMats.length; i++) ownedPlateMats[i].dispose();
   };
 
   return {
