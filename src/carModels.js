@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { attachCarLicensePlates } from './licensePlate.js';
+import { PERF } from './perf.js';
 
 // ============================================================================
 // Redline 3D GLB Car Asset Loader, Auto-Normalizer, Wheel Rigger & PBR Enhancer
@@ -659,12 +660,13 @@ function normalizeModelTransform(rawScene, config) {
 
 function boostMaterialAnisotropy(mat, anisotropy = 8) {
   if (!mat) return;
+  const capped = Math.min(anisotropy, PERF.maxAnisotropy);
   const maps = [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.emissiveMap];
   for (let i = 0; i < maps.length; i++) {
     const t = maps[i];
     if (t && typeof t === 'object' && 'anisotropy' in t) {
-      if ((t.anisotropy || 1) < anisotropy) {
-        t.anisotropy = anisotropy;
+      if ((t.anisotropy || 1) < capped) {
+        t.anisotropy = capped;
         t.needsUpdate = true;
       }
     }
@@ -672,7 +674,7 @@ function boostMaterialAnisotropy(mat, anisotropy = 8) {
 }
 
 function toPhysicalMaterial(srcMat, overrides) {
-  const phys = new THREE.MeshPhysicalMaterial({
+  const baseParams = {
     name: srcMat.name,
     color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
     map: srcMat.map || null,
@@ -692,13 +694,24 @@ function toPhysicalMaterial(srcMat, overrides) {
     side: srcMat.side !== undefined ? srcMat.side : THREE.FrontSide,
     alphaTest: srcMat.alphaTest || 0,
     depthWrite: srcMat.depthWrite !== undefined ? srcMat.depthWrite : true,
-  });
+  };
+
+  const mat = PERF.usePhysicalClearcoat
+    ? new THREE.MeshPhysicalMaterial(baseParams)
+    : new THREE.MeshStandardMaterial(baseParams);
 
   if (overrides) {
-    Object.assign(phys, overrides);
+    if (PERF.usePhysicalClearcoat) {
+      Object.assign(mat, overrides);
+    } else {
+      for (const [k, v] of Object.entries(overrides)) {
+        if (k === 'clearcoat' || k === 'clearcoatRoughness') continue;
+        mat[k] = v;
+      }
+    }
   }
-  boostMaterialAnisotropy(phys, 8);
-  return phys;
+  boostMaterialAnisotropy(mat, 8);
+  return mat;
 }
 
 function enhanceCarMaterials(container, config, options = {}) {
@@ -1439,12 +1452,17 @@ function buildPlayerRigShell(config, glowTexWarm, glowTexRed) {
   headlightBeam.position.set(0, 0.032, -noseZ);
   root.add(headlightBeam);
 
-  // Real forward-focused headlight SpotLight positioned ahead of front bumper so it NEVER lights up car sides/rear!
-  const headlightSpot = new THREE.SpotLight(0xe6f6ff, 60, 76, Math.PI * 0.16, 0.52, 1.3);
-  headlightSpot.position.set(0, 0.68, -(noseZ + 0.16));
-  headlightSpot.target.position.set(0, 0.0, -34);
-  root.add(headlightSpot);
-  root.add(headlightSpot.target);
+  // Real forward-focused headlight SpotLight on Desktop (skipped on Mobile where additive beam cones keep 60 FPS!)
+  let headlightSpot;
+  if (PERF.useHeadlightSpotLight) {
+    headlightSpot = new THREE.SpotLight(0xe6f6ff, 60, 76, Math.PI * 0.16, 0.52, 1.3);
+    headlightSpot.position.set(0, 0.68, -(noseZ + 0.16));
+    headlightSpot.target.position.set(0, 0.0, -34);
+    root.add(headlightSpot);
+    root.add(headlightSpot.target);
+  } else {
+    headlightSpot = { intensity: 0, distance: 0, angle: 0, penumbra: 0, color: new THREE.Color(0xe6f6ff) };
+  }
 
   // Taillight glow sprites & crimson asphalt reflection pool (tight & refined so optical UnrealBloom shines!)
   const [tlX, tlY, tlZ] = config.taillightPos;
@@ -1597,16 +1615,16 @@ export function loadPlayerCarPrototype(carId) {
     hideExistingPlateMeshes(container, config);
     const { headlightMats, taillightMats, brakeLightMats, glassMats } = enhanceCarMaterials(container, config, {
       isPlayer: true,
-      castShadow: true,
-      receiveShadow: true,
+      castShadow: PERF.useShadows,
+      receiveShadow: PERF.useShadows,
     });
 
     // Rig & merge all 4 wheels + interior steering wheel FIRST, then merge remaining static body meshes by material!
     const wheelProtos = rigPlayerWheels(container, config);
     const steeringWheelProto = rigSteeringWheel(container, config);
     const mergedBodyMeshes = mergeMeshesByMaterial(container, {
-      castShadow: true,
-      receiveShadow: true,
+      castShadow: PERF.useShadows,
+      receiveShadow: PERF.useShadows,
     });
 
     return {
@@ -1639,8 +1657,8 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
   for (let i = 0; i < proto.bodyMeshes.length; i++) {
     const entry = proto.bodyMeshes[i];
     const mesh = new THREE.Mesh(entry.geometry, entry.material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = PERF.useShadows;
+    mesh.receiveShadow = PERF.useShadows;
     rig.bodyGroup.add(mesh);
   }
 
@@ -1677,8 +1695,8 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
     const spinGroup = new THREE.Group();
     for (let j = 0; j < wp.meshes.length; j++) {
       const wm = new THREE.Mesh(wp.meshes[j].geometry, wp.meshes[j].material);
-      wm.castShadow = true;
-      wm.receiveShadow = true;
+      wm.castShadow = PERF.useShadows;
+      wm.receiveShadow = PERF.useShadows;
       spinGroup.add(wm);
     }
     pivot.add(spinGroup);

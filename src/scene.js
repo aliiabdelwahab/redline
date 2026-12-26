@@ -31,6 +31,7 @@ import {
   isInsideTunnelSpan,
 } from './highway.js';
 import { createHighwayScenery } from './highwayScenery.js';
+import { PERF } from './perf.js';
 
 export const CAMERA_MODES = Object.freeze(['CHASE', 'DRIVER', 'HOOD', 'BUMPER']);
 export const BEAM_MODES = Object.freeze(['LOW', 'HIGH', 'STROBE']);
@@ -57,10 +58,12 @@ const _hProj2 = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 function createAsphaltTexture(maxAnisotropy) {
   const w = 1024;
   const h = 2048;
+  const texScale = PERF.asphaltScale;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = Math.round(w * texScale);
+  canvas.height = Math.round(h * texScale);
   const ctx = canvas.getContext('2d');
+  if (texScale !== 1) ctx.scale(texScale, texScale);
 
   // Deep rich highway tarmac base
   ctx.fillStyle = '#121620';
@@ -78,7 +81,8 @@ function createAsphaltTexture(maxAnisotropy) {
   }
 
   // Multi-scale mineral aggregate grain (fine + medium tarmac grit)
-  for (let i = 0; i < 48000; i++) {
+  const grainCount = PERF.isMobile ? 12000 : 48000;
+  for (let i = 0; i < grainCount; i++) {
     const x = ((i * 73 + (i >> 8) * 19) & 1023);
     const y = ((i * 251 + Math.floor(i / 1024) * 53) & 2047);
     const shade = 14 + ((i * 29) % 24);
@@ -172,14 +176,16 @@ function createAsphaltTexture(maxAnisotropy) {
 
   // High-Contrast Wet-Asphalt Roughness Map (mirror puddles + glossy damp wheel tracks vs rough shoulders!)
   const rCanvas = document.createElement('canvas');
-  rCanvas.width = w;
-  rCanvas.height = h;
+  rCanvas.width = Math.round(w * texScale);
+  rCanvas.height = Math.round(h * texScale);
   const rCtx = rCanvas.getContext('2d');
+  if (texScale !== 1) rCtx.scale(texScale, texScale);
   rCtx.fillStyle = '#8e8e8e'; // Damp tarmac base (~0.56 roughness)
   rCtx.fillRect(0, 0, w, h);
 
   // Micro-roughness aggregate noise
-  for (let i = 0; i < 28000; i++) {
+  const roughGrainCount = PERF.isMobile ? 7000 : 28000;
+  for (let i = 0; i < roughGrainCount; i++) {
     const x = ((i * 89 + (i >> 7) * 13) & 1023);
     const y = ((i * 293 + Math.floor(i / 1024) * 41) & 2047);
     const shade = 104 + ((i * 31) % 92);
@@ -227,6 +233,11 @@ function createAsphaltTexture(maxAnisotropy) {
   roughTex.wrapT = THREE.RepeatWrapping;
   roughTex.repeat.set(1, 16);
   roughTex.anisotropy = aniso;
+
+  // Skip heavy 524k-pixel tangent-space normal map on mobile GPUs (saves startup freeze & road fragment bandwidth!)
+  if (PERF.isMobile) {
+    return { map: tex, roughnessMap: roughTex, normalMap: null };
+  }
 
   // Procedural Tangent-Space Asphalt Normal Map (real coarse grit + 5-lane paving seams + calm mirror puddles!)
   const nw = 512;
@@ -1003,10 +1014,15 @@ function buildPlaceholderCar(spec, glowTexWarm, glowTexRed) {
   headlightBeam.position.set(0, 0.032, -(halfL + 0.08));
   root.add(headlightBeam);
 
-  const headlightSpot = new THREE.SpotLight(0xe4f5ff, 60, 76, Math.PI * 0.16, 0.52, 1.3);
-  headlightSpot.position.set(0, 0.68, -(halfL + 0.24));
-  headlightSpot.target.position.set(0, 0.0, -34);
-  root.add(headlightSpot, headlightSpot.target);
+  let headlightSpot;
+  if (PERF.useHeadlightSpotLight) {
+    headlightSpot = new THREE.SpotLight(0xe4f5ff, 60, 76, Math.PI * 0.16, 0.52, 1.3);
+    headlightSpot.position.set(0, 0.68, -(halfL + 0.24));
+    headlightSpot.target.position.set(0, 0.0, -34);
+    root.add(headlightSpot, headlightSpot.target);
+  } else {
+    headlightSpot = { intensity: 0, distance: 0, angle: 0, penumbra: 0, color: new THREE.Color(0xe4f5ff) };
+  }
 
   const tailBar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.08, 0.07), tailLightMat);
   tailBar.position.set(0, 0.72, halfL);
@@ -1201,17 +1217,18 @@ export function createScene(canvas, options = {}) {
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !PERF.isMobile,
     powerPreference: 'high-performance',
     alpha: false,
   });
-  // Native crisp desktop rendering up to 2.0x DPR paired with 4x WebGL2 MSAA
-  const maxDpr = 2.0;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+  // Adaptive DPR: crisp 2.0x on PC/Desktop, fast 1.25x auto-scaling on Mobile GPUs
+  const maxDpr = PERF.maxDpr;
+  let activeDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+  renderer.setPixelRatio(activeDpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.24;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = PERF.useShadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
@@ -1234,93 +1251,101 @@ export function createScene(canvas, options = {}) {
     64,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.15,
-    480
+    PERF.cameraFar
   );
 
-  // Selective HDR Bloom + 4x MSAA + Cinematic CAS Sharpen & Color Grade Post-Processing Pipeline
+  // Selective HDR Bloom + 4x MSAA + Cinematic CAS Post-Processing on Desktop; Single-Pass Direct Render on Mobile!
   let composer = null;
   let bloomPass = null;
   let cinematicPass = null;
-  try {
-    const dpr = renderer.getPixelRatio();
-    const rtW = Math.max(2, Math.floor(window.innerWidth * dpr));
-    const rtH = Math.max(2, Math.floor(window.innerHeight * dpr));
-    const renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
-      type: THREE.HalfFloatType,
-      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
-    });
-    composer = new EffectComposer(renderer, renderTarget);
-    composer.setPixelRatio(dpr);
-    composer.setSize(window.innerWidth, window.innerHeight);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(2, Math.floor(window.innerWidth * 0.5)), Math.max(2, Math.floor(window.innerHeight * 0.5))),
-      0.36, // lush optical light glow without blowing out glossy paint/chrome
-      0.42, // refined realistic optical halation radius
-      1.04  // strict HDR threshold: only true emissive lights, flames & streetlamps bloom!
-    );
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
-    cinematicPass = new ShaderPass(CinematicFinishShader);
-    cinematicPass.uniforms.uResolution.value.set(rtW, rtH);
-    composer.addPass(cinematicPass);
-  } catch {
-    composer = null;
-    bloomPass = null;
-    cinematicPass = null;
+  if (PERF.usePostProcessing) {
+    try {
+      const dpr = renderer.getPixelRatio();
+      const rtW = Math.max(2, Math.floor(window.innerWidth * dpr));
+      const rtH = Math.max(2, Math.floor(window.innerHeight * dpr));
+      const renderTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+        type: THREE.HalfFloatType,
+        samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+      });
+      composer = new EffectComposer(renderer, renderTarget);
+      composer.setPixelRatio(dpr);
+      composer.setSize(window.innerWidth, window.innerHeight);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(2, Math.floor(window.innerWidth * 0.5)), Math.max(2, Math.floor(window.innerHeight * 0.5))),
+        0.36, // lush optical light glow without blowing out glossy paint/chrome
+        0.42, // refined realistic optical halation radius
+        1.04  // strict HDR threshold: only true emissive lights, flames & streetlamps bloom!
+      );
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+      cinematicPass = new ShaderPass(CinematicFinishShader);
+      cinematicPass.uniforms.uResolution.value.set(rtW, rtH);
+      composer.addPass(cinematicPass);
+    } catch {
+      composer = null;
+      bloomPass = null;
+      cinematicPass = null;
+    }
   }
 
   // Ambient & Sky/Moon/Sun hemisphere light
-  const hemiLight = new THREE.HemisphereLight(0x6c90d8, 0x101628, 1.08);
+  const hemiLight = new THREE.HemisphereLight(0x6c90d8, 0x101628, PERF.isMobile ? 1.28 : 1.08);
   scene.add(hemiLight);
 
-  // Key directional sun / moonlight casting razor-sharp 2048px soft shadow under player car
-  const moonDir = new THREE.DirectionalLight(0xaac8ff, 1.45);
+  // Key directional sun / moonlight (2048px soft shadows on Desktop; feathered contact AO on Mobile!)
+  const moonDir = new THREE.DirectionalLight(0xaac8ff, PERF.isMobile ? 1.65 : 1.45);
   moonDir.position.set(-10, 22, 12);
-  moonDir.castShadow = true;
-  moonDir.shadow.mapSize.set(2048, 2048);
-  moonDir.shadow.bias = -0.0004;
-  moonDir.shadow.normalBias = 0.02;
-  moonDir.shadow.camera.left = -5.5;
-  moonDir.shadow.camera.right = 5.5;
-  moonDir.shadow.camera.top = 6.2;
-  moonDir.shadow.camera.bottom = -6.2;
-  moonDir.shadow.camera.near = 4;
-  moonDir.shadow.camera.far = 48;
+  moonDir.castShadow = PERF.useShadows;
+  if (PERF.useShadows) {
+    moonDir.shadow.mapSize.set(2048, 2048);
+    moonDir.shadow.bias = -0.0004;
+    moonDir.shadow.normalBias = 0.02;
+    moonDir.shadow.camera.left = -5.5;
+    moonDir.shadow.camera.right = 5.5;
+    moonDir.shadow.camera.top = 6.2;
+    moonDir.shadow.camera.bottom = -6.2;
+    moonDir.shadow.camera.near = 4;
+    moonDir.shadow.camera.far = 48;
+  }
   scene.add(moonDir);
   scene.add(moonDir.target);
 
-  // Subtle rear-quarter rim fill so Chase-cam rear curves, carbon diffusers & badges gleam crisply
+  // Subtle rear-quarter rim fill on Desktop (skipped on Mobile to cut per-pixel PBR light loop cost!)
   const chaseRimDir = new THREE.DirectionalLight(0x88b8ff, 0.92);
   chaseRimDir.position.set(8, 7, 16);
-  scene.add(chaseRimDir);
+  if (PERF.useRimDirLight) {
+    scene.add(chaseRimDir);
+  }
 
-  // Soft cockpit interior fill light (only illuminates cabin in Driver POV so dash & wheel stay crisp at night!)
+  // Soft cockpit interior fill light (added on Desktop; skipped on Mobile)
   const cockpitLight = new THREE.PointLight(0x9ecaff, 0, 2.6, 2);
   cockpitLight.position.set(0, 1.15, 0.1);
-  scene.add(cockpitLight);
+  if (PERF.useExtraPointLights) {
+    scene.add(cockpitLight);
+  }
 
-  // Pooled overhead moving streetlights (3 real PointLights for sweeping specular hood/roof reflections!)
-  const dynamicLightA = new THREE.PointLight(0xffb45c, 46, 56, 1.4);
+  // Pooled overhead moving streetlights (3 PointLights on Desktop; 1 fast PointLight on Mobile!)
+  const dynamicLightA = new THREE.PointLight(0xffb45c, PERF.isMobile ? 54 : 46, 56, 1.4);
   dynamicLightA.position.set(0, 8.6, -12);
   scene.add(dynamicLightA);
 
   const dynamicLightB = new THREE.PointLight(0x7ed6ff, 40, 56, 1.4);
   dynamicLightB.position.set(0, 8.6, -44);
-  scene.add(dynamicLightB);
-
   const dynamicLightC = new THREE.PointLight(0xffbc68, 36, 48, 1.4);
   dynamicLightC.position.set(0, 8.6, 16);
-  scene.add(dynamicLightC);
+  if (PERF.useExtraPointLights) {
+    scene.add(dynamicLightB);
+    scene.add(dynamicLightC);
+  }
 
-  // Shared procedural textures
-  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  // Shared procedural textures (anisotropy capped on mobile for fast sampling)
+  const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), PERF.maxAnisotropy);
   const asphaltBundle = createAsphaltTexture(maxAniso);
   const asphaltTex = asphaltBundle.map;
   const asphaltRoughTex = asphaltBundle.roughnessMap;
   const asphaltNormalTex = asphaltBundle.normalMap;
   const barrierTex = createBarrierTexture(maxAniso);
-  const urbanGroundTex = createUrbanGroundTextures(maxAniso);
   const coneTex = createVolumetricConeTexture();
   const glowTexWarm = createGlowTexture(
     'rgba(255, 245, 225, 1)',
@@ -1358,7 +1383,7 @@ export function createScene(canvas, options = {}) {
   // ---- Curved 5-Zone Egyptian Expressway: Dynamic Road, Barriers, Nile Bridge, Al-Azhar Tunnel, Giza & Corniche ----
   asphaltTex.repeat.set(1, 1);
   asphaltRoughTex.repeat.set(1, 1);
-  asphaltNormalTex.repeat.set(1, 1);
+  if (asphaltNormalTex) asphaltNormalTex.repeat.set(1, 1);
   barrierTex.repeat.set(1, 1);
 
   const roadMat = new THREE.MeshStandardMaterial({
@@ -1499,10 +1524,10 @@ export function createScene(canvas, options = {}) {
   const lampHaloMat = new THREE.PointsMaterial({
     map: glowTexWarm,
     color: 0xffcc88,
-    size: 4.2,
+    size: PERF.usePostProcessing ? 4.2 : 5.2,
     sizeAttenuation: true,
     transparent: true,
-    opacity: 0.62,
+    opacity: PERF.usePostProcessing ? 0.62 : 0.78,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
@@ -1644,8 +1669,8 @@ export function createScene(canvas, options = {}) {
 
   // ---- Realistic Scrolling Multi-Tier Metropolitan City Skyline (Proper Tall/Mid UV Tiling + Roughness!) ----
   const CITY_LOOP = 480;
-  const FLANK_COUNT = 52; // 26 left + 26 right scrolling skyscrapers
-  const HORIZON_COUNT = 18;
+  const FLANK_COUNT = PERF.flankTowerCount;
+  const HORIZON_COUNT = PERF.horizonTowerCount;
   const TOTAL_TOWERS = FLANK_COUNT + HORIZON_COUNT;
 
   const glassMidTowerMat = new THREE.MeshStandardMaterial({
@@ -1790,7 +1815,7 @@ export function createScene(canvas, options = {}) {
   scene.add(glassMidInst, glassTallInst, concreteInst, spireInst, crownAccentInst, beaconPoints);
 
   // ---- 3D GPU Falling Rain Streaks (1 draw call, zero per-frame allocations!) ----
-  const RAIN_COUNT = 820;
+  const RAIN_COUNT = PERF.rainCount;
   const RAIN_SPAN_X = 54;
   const RAIN_SPAN_Y = 24;
   const RAIN_SPAN_Z = 88;
@@ -1854,10 +1879,10 @@ export function createScene(canvas, options = {}) {
 
       hemiLight.color.setHex(0x9ed4ff);
       hemiLight.groundColor.setHex(0x3a424d);
-      hemiLight.intensity = 1.25;
+      hemiLight.intensity = PERF.isMobile ? 1.42 : 1.25;
 
       moonDir.color.setHex(0xfff3d8);
-      moonDir.intensity = 3.15;
+      moonDir.intensity = PERF.isMobile ? 3.35 : 3.15;
       chaseRimDir.color.setHex(0xc8e4ff);
       chaseRimDir.intensity = 0.62;
 
@@ -1917,10 +1942,10 @@ export function createScene(canvas, options = {}) {
 
       hemiLight.color.setHex(0x5a82b8);
       hemiLight.groundColor.setHex(0x0f1828);
-      hemiLight.intensity = 0.96;
+      hemiLight.intensity = PERF.isMobile ? 1.16 : 0.96;
 
       moonDir.color.setHex(0x90b8f0);
-      moonDir.intensity = 1.15;
+      moonDir.intensity = PERF.isMobile ? 1.38 : 1.15;
       chaseRimDir.color.setHex(0x7aa8e4);
       chaseRimDir.intensity = 0.82;
 
@@ -1984,10 +2009,10 @@ export function createScene(canvas, options = {}) {
 
       hemiLight.color.setHex(0x6c90d8);
       hemiLight.groundColor.setHex(0x101628);
-      hemiLight.intensity = 1.08;
+      hemiLight.intensity = PERF.isMobile ? 1.28 : 1.08;
 
       moonDir.color.setHex(0xaac8ff);
-      moonDir.intensity = 1.45;
+      moonDir.intensity = PERF.isMobile ? 1.65 : 1.45;
       chaseRimDir.color.setHex(0x88b8ff);
       chaseRimDir.intensity = 0.92;
 
@@ -2265,18 +2290,13 @@ export function createScene(canvas, options = {}) {
   let lastResizeW = -1;
   let lastResizeH = -1;
   let lastResizeDpr = -1;
+  let perfFrameCount = 0;
+  let perfElapsed = 0;
 
-  function handleResize(force = false) {
-    const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth));
-    const h = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight));
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-    if (!force && w === lastResizeW && h === lastResizeH && dpr === lastResizeDpr) {
-      return;
-    }
+  function applyResolution(w, h, dpr) {
     lastResizeW = w;
     lastResizeH = h;
     lastResizeDpr = dpr;
-
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
@@ -2294,6 +2314,18 @@ export function createScene(canvas, options = {}) {
         Math.max(2, Math.floor(h * dpr))
       );
     }
+  }
+
+  function handleResize(force = false) {
+    const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth));
+    const h = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight));
+    const targetMaxDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const dpr = Math.min(activeDpr, targetMaxDpr);
+    if (!force && w === lastResizeW && h === lastResizeH && dpr === lastResizeDpr) {
+      return;
+    }
+    activeDpr = dpr;
+    applyResolution(w, h, dpr);
   }
 
   window.addEventListener('resize', () => handleResize(false));
@@ -2338,6 +2370,33 @@ export function createScene(canvas, options = {}) {
     const speed = Math.abs(physicsState.speed);
     const inTunnel = physicsState.inTunnel || 0;
     strobeClock += dt;
+
+    // Adaptive Dynamic Resolution Auto-Scaler (keeps Samsung A55 & mobile GPUs locked smoothly near 60 FPS!)
+    if (dt > 0.002 && dt < 0.25) {
+      perfFrameCount += 1;
+      perfElapsed += dt;
+      if (perfElapsed >= 1.8) {
+        const avgFps = perfFrameCount / perfElapsed;
+        const targetCap = Math.min(window.devicePixelRatio || 1, maxDpr);
+        if (avgFps < 46 && activeDpr > PERF.minDpr) {
+          activeDpr = Math.max(PERF.minDpr, Math.round((activeDpr - 0.14) * 100) / 100);
+          applyResolution(
+            Math.max(1, Math.round(canvas.clientWidth || window.innerWidth)),
+            Math.max(1, Math.round(canvas.clientHeight || window.innerHeight)),
+            activeDpr
+          );
+        } else if (avgFps > 57 && activeDpr < targetCap) {
+          activeDpr = Math.min(targetCap, Math.round((activeDpr + 0.08) * 100) / 100);
+          applyResolution(
+            Math.max(1, Math.round(canvas.clientWidth || window.innerWidth)),
+            Math.max(1, Math.round(canvas.clientHeight || window.innerHeight)),
+            activeDpr
+          );
+        }
+        perfFrameCount = 0;
+        perfElapsed = 0;
+      }
+    }
 
     // 1. Update dynamic curved 5-zone highway, barriers, flank terrain, Al-Azhar Tunnel, Nile Bridge, Pyramids & Corniche!
     highwayScenery.update(dist, rearViewActive);
@@ -2471,32 +2530,38 @@ export function createScene(canvas, options = {}) {
     coneInst.instanceMatrix.needsUpdate = true;
     lampHaloGeo.attributes.position.needsUpdate = true;
 
-    // Leapfrog dynamic overhead PointLights along the curved road (also illuminating Al-Azhar Tunnel in Day mode!)
+    // Leapfrog dynamic overhead PointLights along the curved road (1 light on mobile, 3 on desktop)
     const nearLightZ = -18 + lightOffset;
     const dsLightA = -nearLightZ;
-    const dsLightB = rearViewActive ? dsLightA - LIGHT_SPACING : dsLightA + LIGHT_SPACING;
-    const dsLightC = rearViewActive ? dsLightA - LIGHT_SPACING * 2 : dsLightA - LIGHT_SPACING;
     projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightA, _hProj);
     dynamicLightA.position.set(_hProj.x, _hProj.y, _hProj.z);
-    projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightB, _hProj);
-    dynamicLightB.position.set(_hProj.x, _hProj.y, _hProj.z);
-    projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightC, _hProj);
-    dynamicLightC.position.set(_hProj.x, _hProj.y, _hProj.z);
+    if (PERF.useExtraPointLights) {
+      const dsLightB = rearViewActive ? dsLightA - LIGHT_SPACING : dsLightA + LIGHT_SPACING;
+      const dsLightC = rearViewActive ? dsLightA - LIGHT_SPACING * 2 : dsLightA - LIGHT_SPACING;
+      projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightB, _hProj);
+      dynamicLightB.position.set(_hProj.x, _hProj.y, _hProj.z);
+      projectHighwayPoint(physicsState.x * 0.45, inTunnel > 0.2 ? 7.4 : 8.6, dsLightC, _hProj);
+      dynamicLightC.position.set(_hProj.x, _hProj.y, _hProj.z);
+    }
     if (envMode === 'day') {
       const tunLightBoost = inTunnel * 54;
       dynamicLightA.intensity = tunLightBoost;
-      dynamicLightB.intensity = tunLightBoost * 0.9;
-      dynamicLightC.intensity = tunLightBoost * 0.75;
+      if (PERF.useExtraPointLights) {
+        dynamicLightB.intensity = tunLightBoost * 0.9;
+        dynamicLightC.intensity = tunLightBoost * 0.75;
+      }
     }
 
-    // Keep tight real-time shadow frustum centered cleanly on the player car
-    if (envMode === 'day') {
-      moonDir.position.set(physicsState.x - 16, 28, 14);
-    } else {
-      moonDir.position.set(physicsState.x - 10, 22, 12);
+    // Keep tight real-time shadow frustum centered cleanly on the player car (Desktop only)
+    if (PERF.useShadows) {
+      if (envMode === 'day') {
+        moonDir.position.set(physicsState.x - 16, 28, 14);
+      } else {
+        moonDir.position.set(physicsState.x - 10, 22, 12);
+      }
+      moonDir.target.position.set(physicsState.x, 0, 0);
+      moonDir.target.updateMatrixWorld();
     }
-    moonDir.target.position.set(physicsState.x, 0, 0);
-    moonDir.target.updateMatrixWorld();
 
     // 4. Scroll bilingual zone-aware overhead highway gantries along curves (hidden inside Staging Area & Tunnel!)
     const gantryOffset = posMod(dist, GANTRY_LOOP);

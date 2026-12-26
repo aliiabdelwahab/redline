@@ -10,6 +10,7 @@ import {
   getZoneAt,
   isInsideTunnelSpan,
 } from './highway.js';
+import { PERF } from './perf.js';
 
 // ============================================================================
 // Redline 5-Zone Egyptian Expressway 3D World Builder & Per-Frame Updater
@@ -17,8 +18,8 @@ import {
 // Tahya Masr Nile Cable-Stayed Bridge + Giza Pyramids & Desert + Alex Corniche
 // ============================================================================
 
-const SEG_COUNT = 88;
-const SEG_LEN = 4.0; // 352m dynamic curved span
+const SEG_COUNT = PERF.ribbonSegments;
+const SEG_LEN = PERF.ribbonSegLen;
 const STAGING_OPEN_W = 48;
 const STAGING_MERGE_END_W = 165;
 
@@ -1258,9 +1259,10 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
   }
 
   function update(dist, rearViewActive) {
-    const dsStart = rearViewActive ? -312 : -40;
+    const span = SEG_COUNT * SEG_LEN;
+    const dsStart = rearViewActive ? -(span - 40) : -40;
     const visMin = dsStart - 20;
-    const visMax = dsStart + SEG_COUNT * SEG_LEN + 35;
+    const visMax = dsStart + span + 35;
 
     // 1. Update dynamic curved road, guardrails, flank terrains & tunnel shell
     roadRibbon.update(dist, dsStart);

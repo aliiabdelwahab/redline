@@ -1,4 +1,4 @@
-const CACHE_NAME = 'redline-v24';
+const CACHE_NAME = 'redline-v26';
 
 const LOCAL_ASSETS = [
   './',
@@ -9,6 +9,7 @@ const LOCAL_ASSETS = [
   './icons/icon-512.png',
   './icons/logo.png',
   './src/config.js',
+  './src/perf.js',
   './src/main.js',
   './src/multiplayer.js',
   './src/remoteCars.js',

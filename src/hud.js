@@ -127,6 +127,15 @@ export function createHUD(callbacks) {
 
   const startBrandBadge = document.getElementById('start-brand-badge');
   const carCards = overlayStart ? overlayStart.querySelectorAll('[data-car]') : [];
+  const startStepTabs = overlayStart ? overlayStart.querySelectorAll('[data-start-step]') : [];
+  const startStepPanels = overlayStart ? overlayStart.querySelectorAll('[data-step-panel]') : [];
+  const btnStepToSettings = document.getElementById('btn-step-to-settings');
+  const btnStepBackCar = document.getElementById('btn-step-back-car');
+  const btnStepToDrive = document.getElementById('btn-step-to-drive');
+  const btnStepBackSettings = document.getElementById('btn-step-back-settings');
+  const btnStepChangeCar = document.getElementById('btn-step-change-car');
+  const summaryCarNameEl = document.getElementById('summary-car-name');
+  const summaryEnvNameEl = document.getElementById('summary-env-name');
   const garageFeedbackEl = document.getElementById('garage-feedback');
   const cheatCodeInput = document.getElementById('cheat-code-input');
   const btnCheatApply = document.getElementById('btn-cheat-apply');
@@ -512,6 +521,44 @@ export function createHUD(callbacks) {
     }
   }
 
+  const START_STEP_ORDER = ['car', 'settings', 'drive'];
+  let activeStartStep = 'car';
+
+  function setStartStep(stepName) {
+    const idx = START_STEP_ORDER.indexOf(stepName);
+    const nextStep = idx >= 0 ? stepName : 'car';
+    const nextIdx = idx >= 0 ? idx : 0;
+    activeStartStep = nextStep;
+
+    for (let i = 0; i < startStepPanels.length; i++) {
+      const p = startStepPanels[i];
+      const active = p.getAttribute('data-step-panel') === nextStep;
+      p.classList.toggle('active', active);
+    }
+    for (let i = 0; i < startStepTabs.length; i++) {
+      const t = startStepTabs[i];
+      const s = t.getAttribute('data-start-step');
+      const sIdx = START_STEP_ORDER.indexOf(s);
+      const isCur = s === nextStep;
+      t.classList.toggle('active', isCur);
+      t.classList.toggle('done', sIdx >= 0 && sIdx < nextIdx);
+      if (isCur) t.setAttribute('aria-current', 'step');
+      else t.removeAttribute('aria-current');
+    }
+  }
+
+  for (let i = 0; i < startStepTabs.length; i++) {
+    const tab = startStepTabs[i];
+    tab.addEventListener('click', () => {
+      setStartStep(tab.getAttribute('data-start-step'));
+    });
+  }
+  if (btnStepToSettings) btnStepToSettings.addEventListener('click', () => setStartStep('settings'));
+  if (btnStepBackCar) btnStepBackCar.addEventListener('click', () => setStartStep('car'));
+  if (btnStepToDrive) btnStepToDrive.addEventListener('click', () => setStartStep('drive'));
+  if (btnStepBackSettings) btnStepBackSettings.addEventListener('click', () => setStartStep('settings'));
+  if (btnStepChangeCar) btnStepChangeCar.addEventListener('click', () => setStartStep('car'));
+
   function showMenu(bestScore) {
     setPauseModalOpen(false);
     if (hudEl) {
@@ -520,6 +567,7 @@ export function createHUD(callbacks) {
     }
     if (overlayCrash) overlayCrash.classList.remove('visible');
     if (overlayStart) overlayStart.classList.add('visible');
+    setStartStep('car');
     setBestScore(bestScore);
   }
 
@@ -1168,6 +1216,9 @@ export function createHUD(callbacks) {
       btn.disabled = scope === 'session' && lockedByHost;
     }
 
+    if (summaryEnvNameEl) {
+      summaryEnvNameEl.textContent = active.toUpperCase();
+    }
     if (mpEnvRole) {
       mpEnvRole.textContent = lockedByHost ? 'SET BY HOST' : 'HOST CONTROLS';
       mpEnvRole.classList.toggle('locked', lockedByHost);
@@ -1194,6 +1245,7 @@ export function createHUD(callbacks) {
       }
     }
     if (startBrandBadge) startBrandBadge.textContent = preset.badge;
+    if (summaryCarNameEl) summaryCarNameEl.textContent = preset.name.toUpperCase();
     if (tachBadgeEl) {
       tachBadgeEl.textContent = preset.tachBadge;
       for (let i = 0; i < carClasses.length; i++) {
@@ -1398,8 +1450,7 @@ export function createHUD(callbacks) {
       }
     }
 
-    const padTravel = steerPad ? Math.max(24, steerPad.clientWidth * 0.34) : 52;
-    const steerPct = Math.round(physicsState.steerAngle * padTravel);
+    const steerPct = Math.round(physicsState.steerAngle * 62);
     if (steerPct !== lastSteerPct) {
       lastSteerPct = steerPct;
       if (steerIndicator) {

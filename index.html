@@ -189,177 +189,248 @@
     </footer>
   </div>
 
-  <!-- Start / Title Overlay -->
+  <!-- Start / Title Overlay (3-Step Flow: 1. Choose Car -> 2. Settings -> 3. Drive Mode) -->
   <section id="overlay-start" class="overlay visible" aria-label="Redline Start Screen">
     <div class="panel start-panel">
-      <div id="start-brand-badge" class="brand-badge">SEAT ATECA // 2.0L TSI TURBO &bull; 7-SPEED DSG</div>
-      <h1 class="brand-logo-wrap">
-        <img src="./icons/logo.png" alt="REDLINE" class="brand-logo" width="453" height="360" />
-      </h1>
-      <p class="brand-sub">Leave the staging area, merge onto the highway, and weave through traffic in Chase or Driver POV to unlock new cars.</p>
-
-      <!-- Garage Car Selector (Score-Based Progression + Secret Cheat Car) -->
-      <div class="garage-grid" role="radiogroup" aria-label="Select Car">
-        <button id="car-opt-ateca" class="car-card selected car-ateca" type="button" data-car="ateca" aria-pressed="true">
-          <span class="car-swatch swatch-ateca"></span>
-          <span class="car-card-body">
-            <span class="car-card-name">
-              SEAT ATECA (2021)
-              <span class="starter-tag">STARTER</span>
-            </span>
-            <span class="car-card-spec" data-car-spec="ateca">2.0L TSI TURBO &bull; 7-DSG &bull; 256 KM/H</span>
-          </span>
-        </button>
-        <button id="car-opt-r34" class="car-card car-r34 locked" type="button" data-car="r34" aria-pressed="false">
-          <span class="car-swatch swatch-r34"></span>
-          <span class="car-card-body">
-            <span class="car-card-name">
-              NISSAN GT-R R34
-              <span class="lock-tag" data-lock-tag="r34">500K</span>
-            </span>
-            <span class="car-card-spec" data-car-spec="r34">UNLOCK AT 500,000 SCORE &bull; 326 KM/H</span>
-          </span>
-        </button>
-        <button id="car-opt-m8" class="car-card car-m8 locked" type="button" data-car="m8" aria-pressed="false">
-          <span class="car-swatch swatch-m8"></span>
-          <span class="car-card-body">
-            <span class="car-card-name">
-              BMW M8 COMPETITION
-              <span class="lock-tag" data-lock-tag="m8">750K</span>
-            </span>
-            <span class="car-card-spec" data-car-spec="m8">UNLOCK AT 750,000 SCORE &bull; 360 KM/H</span>
-          </span>
-        </button>
-        <button id="car-opt-m4gt3" class="car-card car-m4gt3 locked" type="button" data-car="m4gt3" aria-pressed="false">
-          <span class="car-swatch swatch-m4gt3"></span>
-          <span class="car-card-body">
-            <span class="car-card-name">
-              BMW M4 GT3 EVO
-              <span class="lock-tag" data-lock-tag="m4gt3">1M</span>
-            </span>
-            <span class="car-card-spec" data-car-spec="m4gt3">UNLOCK AT 1,000,000 SCORE &bull; 396 KM/H</span>
-          </span>
-        </button>
-        <button id="car-opt-supra" class="car-card car-supra locked" type="button" data-car="supra" aria-pressed="false">
-          <span class="car-swatch swatch-supra"></span>
-          <span class="car-card-body">
-            <span class="car-card-name">
-              TOYOTA SUPRA MK4
-              <span class="lock-tag" data-lock-tag="supra">1.5M</span>
-            </span>
-            <span class="car-card-spec" data-car-spec="supra">UNLOCK AT 1,500,000 SCORE &bull; 425 KM/H</span>
-          </span>
-        </button>
-        <button id="car-opt-r8" class="car-card car-r8 locked" type="button" data-car="r8" aria-pressed="false">
-          <span class="car-swatch swatch-r8"></span>
-          <span class="car-card-body">
-            <span class="car-card-name">
-              AUDI R8 GREEN HELL
-              <span class="lock-tag" data-lock-tag="r8">1.75M</span>
-            </span>
-            <span class="car-card-spec" data-car-spec="r8">UNLOCK AT 1,750,000 SCORE &bull; 460 KM/H</span>
-          </span>
-        </button>
-        <button id="car-opt-amggt" class="car-card car-amggt locked" type="button" data-car="amggt" aria-pressed="false">
-          <span class="car-swatch swatch-amggt"></span>
-          <span class="car-card-body">
-            <span class="car-card-name">
-              AMG GT BLACK SERIES
-              <span class="lock-tag" data-lock-tag="amggt">2M</span>
-            </span>
-            <span class="car-card-spec" data-car-spec="amggt">UNLOCK AT 2,000,000 SCORE &bull; 475 KM/H</span>
-          </span>
-        </button>
-        <button id="car-opt-m4csl" class="car-card car-m4csl locked" type="button" data-car="m4csl" aria-pressed="false">
-          <span class="car-swatch swatch-m4csl"></span>
-          <span class="car-card-body">
-            <span class="car-card-name">
-              BMW M4 CSL (2023)
-              <span class="lock-tag cheat-lock-tag" data-lock-tag="m4csl">SECRET</span>
-            </span>
-            <span class="car-card-spec" data-car-spec="m4csl">CHEAT CODE REQUIRED &bull; 500 KM/H</span>
-          </span>
-        </button>
-      </div>
-      <div id="garage-feedback" class="garage-feedback" aria-live="polite"></div>
-
-      <div class="cheat-code-bar">
-        <label class="cheat-label" for="cheat-code-input">CHEAT CODE</label>
-        <input
-          id="cheat-code-input"
-          class="cheat-input"
-          type="text"
-          maxlength="28"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="ENTER SECRET CODE..."
-        />
-        <button id="btn-cheat-apply" class="btn-secondary btn-compact cheat-apply-btn" type="button">
-          UNLOCK
-        </button>
+      <div class="start-header-compact">
+        <h1 class="brand-logo-wrap">
+          <img src="./icons/logo.png" alt="REDLINE" class="brand-logo" width="453" height="360" />
+        </h1>
+        <div id="start-brand-badge" class="brand-badge">SEAT ATECA // 2.0L TSI TURBO &bull; 7-SPEED DSG</div>
       </div>
 
-      <div class="start-meta">
-        <div class="meta-chip">
-          <span class="meta-k">BEST RUN</span>
-          <span id="start-best" class="meta-v tabular">0</span>
+      <!-- Clickable 3-Step Flow Bar -->
+      <nav class="start-stepper" aria-label="Setup Steps">
+        <button id="step-tab-car" class="step-tab active" type="button" data-start-step="car" aria-current="step">
+          <span class="step-num">1</span>
+          <span class="step-txt">CAR</span>
+        </button>
+        <span class="step-sep" aria-hidden="true">&#8250;</span>
+        <button id="step-tab-settings" class="step-tab" type="button" data-start-step="settings">
+          <span class="step-num">2</span>
+          <span class="step-txt">SETTINGS</span>
+        </button>
+        <span class="step-sep" aria-hidden="true">&#8250;</span>
+        <button id="step-tab-drive" class="step-tab" type="button" data-start-step="drive">
+          <span class="step-num">3</span>
+          <span class="step-txt">DRIVE</span>
+        </button>
+      </nav>
+
+      <!-- STEP 1: Choose Car (Garage) -->
+      <div id="start-step-car" class="start-step active" data-step-panel="car">
+        <p class="step-heading">CHOOSE YOUR CAR</p>
+        <div class="garage-grid" role="radiogroup" aria-label="Select Car">
+          <button id="car-opt-ateca" class="car-card selected car-ateca" type="button" data-car="ateca" aria-pressed="true">
+            <span class="car-swatch swatch-ateca"></span>
+            <span class="car-card-body">
+              <span class="car-card-name">
+                SEAT ATECA (2021)
+                <span class="starter-tag">STARTER</span>
+              </span>
+              <span class="car-card-spec" data-car-spec="ateca">2.0L TSI TURBO &bull; 7-DSG &bull; 256 KM/H</span>
+            </span>
+          </button>
+          <button id="car-opt-r34" class="car-card car-r34 locked" type="button" data-car="r34" aria-pressed="false">
+            <span class="car-swatch swatch-r34"></span>
+            <span class="car-card-body">
+              <span class="car-card-name">
+                NISSAN GT-R R34
+                <span class="lock-tag" data-lock-tag="r34">500K</span>
+              </span>
+              <span class="car-card-spec" data-car-spec="r34">UNLOCK AT 500,000 SCORE &bull; 326 KM/H</span>
+            </span>
+          </button>
+          <button id="car-opt-m8" class="car-card car-m8 locked" type="button" data-car="m8" aria-pressed="false">
+            <span class="car-swatch swatch-m8"></span>
+            <span class="car-card-body">
+              <span class="car-card-name">
+                BMW M8 COMPETITION
+                <span class="lock-tag" data-lock-tag="m8">750K</span>
+              </span>
+              <span class="car-card-spec" data-car-spec="m8">UNLOCK AT 750,000 SCORE &bull; 360 KM/H</span>
+            </span>
+          </button>
+          <button id="car-opt-m4gt3" class="car-card car-m4gt3 locked" type="button" data-car="m4gt3" aria-pressed="false">
+            <span class="car-swatch swatch-m4gt3"></span>
+            <span class="car-card-body">
+              <span class="car-card-name">
+                BMW M4 GT3 EVO
+                <span class="lock-tag" data-lock-tag="m4gt3">1M</span>
+              </span>
+              <span class="car-card-spec" data-car-spec="m4gt3">UNLOCK AT 1,000,000 SCORE &bull; 396 KM/H</span>
+            </span>
+          </button>
+          <button id="car-opt-supra" class="car-card car-supra locked" type="button" data-car="supra" aria-pressed="false">
+            <span class="car-swatch swatch-supra"></span>
+            <span class="car-card-body">
+              <span class="car-card-name">
+                TOYOTA SUPRA MK4
+                <span class="lock-tag" data-lock-tag="supra">1.5M</span>
+              </span>
+              <span class="car-card-spec" data-car-spec="supra">UNLOCK AT 1,500,000 SCORE &bull; 425 KM/H</span>
+            </span>
+          </button>
+          <button id="car-opt-r8" class="car-card car-r8 locked" type="button" data-car="r8" aria-pressed="false">
+            <span class="car-swatch swatch-r8"></span>
+            <span class="car-card-body">
+              <span class="car-card-name">
+                AUDI R8 GREEN HELL
+                <span class="lock-tag" data-lock-tag="r8">1.75M</span>
+              </span>
+              <span class="car-card-spec" data-car-spec="r8">UNLOCK AT 1,750,000 SCORE &bull; 460 KM/H</span>
+            </span>
+          </button>
+          <button id="car-opt-amggt" class="car-card car-amggt locked" type="button" data-car="amggt" aria-pressed="false">
+            <span class="car-swatch swatch-amggt"></span>
+            <span class="car-card-body">
+              <span class="car-card-name">
+                AMG GT BLACK SERIES
+                <span class="lock-tag" data-lock-tag="amggt">2M</span>
+              </span>
+              <span class="car-card-spec" data-car-spec="amggt">UNLOCK AT 2,000,000 SCORE &bull; 475 KM/H</span>
+            </span>
+          </button>
+          <button id="car-opt-m4csl" class="car-card car-m4csl locked" type="button" data-car="m4csl" aria-pressed="false">
+            <span class="car-swatch swatch-m4csl"></span>
+            <span class="car-card-body">
+              <span class="car-card-name">
+                BMW M4 CSL (2023)
+                <span class="lock-tag cheat-lock-tag" data-lock-tag="m4csl">SECRET</span>
+              </span>
+              <span class="car-card-spec" data-car-spec="m4csl">CHEAT CODE REQUIRED &bull; 500 KM/H</span>
+            </span>
+          </button>
         </div>
-        <div class="meta-chip">
-          <span class="meta-k">STEERING</span>
-          <span id="start-steer-mode" class="meta-v">TOUCH + KEYS</span>
+        <div id="garage-feedback" class="garage-feedback" aria-live="polite"></div>
+
+        <div class="cheat-code-bar">
+          <label class="cheat-label" for="cheat-code-input">CHEAT CODE</label>
+          <input
+            id="cheat-code-input"
+            class="cheat-input"
+            type="text"
+            maxlength="28"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="ENTER SECRET CODE..."
+          />
+          <button id="btn-cheat-apply" class="btn-secondary btn-compact cheat-apply-btn" type="button">
+            UNLOCK
+          </button>
         </div>
-        <div class="meta-chip meta-volume">
-          <div class="meta-vol-head">
-            <span class="meta-k">VOLUME</span>
-            <span id="start-volume-val" class="meta-vol-pct tabular">50%</span>
+
+        <div class="step-nav-row">
+          <button id="btn-start-quit" class="btn-danger btn-compact desktop-only" type="button">
+            <span>QUIT</span>
+          </button>
+          <button id="btn-step-to-settings" class="btn-primary step-next-btn" type="button">
+            <span>NEXT: SETTINGS &#8594;</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- STEP 2: Settings (Weather, Volume, Controls) -->
+      <div id="start-step-settings" class="start-step" data-step-panel="settings">
+        <p class="step-heading">ADJUST SETTINGS</p>
+
+        <div class="start-meta">
+          <div class="meta-chip meta-env">
+            <span class="meta-k">TIME / WEATHER (SOLO)</span>
+            <div class="env-picker" role="group" aria-label="Solo Time and Weather">
+              <button class="env-btn active" type="button" data-env="night" data-env-scope="solo" aria-pressed="true">NIGHT</button>
+              <button class="env-btn" type="button" data-env="day" data-env-scope="solo" aria-pressed="false">DAY</button>
+              <button class="env-btn" type="button" data-env="rain" data-env-scope="solo" aria-pressed="false">RAIN</button>
+            </div>
           </div>
-          <input id="start-volume" class="vol-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Game Volume" />
-        </div>
-        <div class="meta-chip meta-env">
-          <span class="meta-k">TIME / WEATHER (SOLO)</span>
-          <div class="env-picker" role="group" aria-label="Solo Time and Weather">
-            <button class="env-btn active" type="button" data-env="night" data-env-scope="solo" aria-pressed="true">NIGHT</button>
-            <button class="env-btn" type="button" data-env="day" data-env-scope="solo" aria-pressed="false">DAY</button>
-            <button class="env-btn" type="button" data-env="rain" data-env-scope="solo" aria-pressed="false">RAIN</button>
+          <div class="meta-chip meta-volume">
+            <div class="meta-vol-head">
+              <span class="meta-k">VOLUME</span>
+              <span id="start-volume-val" class="meta-vol-pct tabular">50%</span>
+            </div>
+            <input id="start-volume" class="vol-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Game Volume" />
           </div>
+          <div class="meta-chip">
+            <span class="meta-k">STEERING</span>
+            <span id="start-steer-mode" class="meta-v">TOUCH + KEYS</span>
+          </div>
+          <div class="meta-chip">
+            <span class="meta-k">BEST RUN</span>
+            <span id="start-best" class="meta-v tabular">0</span>
+          </div>
+        </div>
+
+        <div class="start-actions start-actions-sub">
+          <button id="btn-start-gyro" class="btn-secondary btn-compact" type="button">
+            <span>ENABLE GYRO STEER</span>
+          </button>
+          <button id="btn-start-wheel" class="btn-secondary btn-compact" type="button">
+            <span>WHEEL / PEDALS</span>
+          </button>
+          <button id="btn-start-touch-toggle" class="btn-secondary btn-compact pc-setting-btn" type="button" aria-pressed="false">
+            <span>TOUCH UI: OFF</span>
+          </button>
+        </div>
+        <div id="gyro-feedback" class="gyro-feedback" aria-live="polite"></div>
+
+        <div class="step-nav-row">
+          <button id="btn-step-back-car" class="btn-secondary step-back-btn" type="button">
+            <span>&#8592; CAR</span>
+          </button>
+          <button id="btn-step-to-drive" class="btn-primary step-next-btn" type="button">
+            <span>NEXT: DRIVE MODE &#8594;</span>
+          </button>
         </div>
       </div>
 
-      <div class="start-actions">
-        <button id="btn-start-drive" class="btn-primary" type="button">
-          <span>SOLO // DRIVE</span>
-        </button>
-        <button id="btn-mp-create-open" class="btn-mp-primary" type="button">
-          <span>CREATE PRIVATE ROOM</span>
-        </button>
-        <button id="btn-mp-join-open" class="btn-secondary" type="button">
-          <span>JOIN ROOM</span>
-        </button>
+      <!-- STEP 3: Choose Play Mode (Solo or Online) -->
+      <div id="start-step-drive" class="start-step" data-step-panel="drive">
+        <p class="step-heading">READY TO DRIVE</p>
+
+        <div class="drive-summary-strip">
+          <div class="drive-sum-item">
+            <span class="drive-sum-k">CAR</span>
+            <span id="summary-car-name" class="drive-sum-v">SEAT ATECA (2021)</span>
+          </div>
+          <div class="drive-sum-item">
+            <span class="drive-sum-k">WEATHER</span>
+            <span id="summary-env-name" class="drive-sum-v">NIGHT</span>
+          </div>
+        </div>
+
+        <div class="start-actions drive-mode-actions">
+          <button id="btn-start-drive" class="btn-primary drive-hero-btn" type="button">
+            <span>SOLO // DRIVE</span>
+          </button>
+          <div class="drive-online-row">
+            <button id="btn-mp-create-open" class="btn-mp-primary" type="button">
+              <span>CREATE PRIVATE ROOM</span>
+            </button>
+            <button id="btn-mp-join-open" class="btn-secondary" type="button">
+              <span>JOIN ROOM</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="step-nav-row">
+          <button id="btn-step-back-settings" class="btn-secondary step-back-btn" type="button">
+            <span>&#8592; SETTINGS</span>
+          </button>
+          <button id="btn-step-change-car" class="btn-secondary step-back-btn" type="button">
+            <span>CHANGE CAR</span>
+          </button>
+        </div>
+
+        <div class="controls-legend">
+          <span class="legend-mobile"><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS &bull; Top BEAMS / MENU</span>
+          <span class="legend-desktop"><b>PC &amp; Wheel:</b> W/&uarr; Gas &bull; S/&darr; Brake/Rev &bull; A/D Steer &bull; Space H-Brake &bull; C Cam &bull; Hold V Rear POV &bull; T TCS &bull; L/F Beams &bull; E/Q Shift &bull; Esc Pause</span>
+        </div>
       </div>
-      <div class="start-actions start-actions-sub">
-        <button id="btn-start-gyro" class="btn-secondary btn-compact" type="button">
-          <span>ENABLE GYRO STEER</span>
-        </button>
-        <button id="btn-start-wheel" class="btn-secondary btn-compact" type="button">
-          <span>WHEEL / PEDALS</span>
-        </button>
-        <button id="btn-start-touch-toggle" class="btn-secondary btn-compact pc-setting-btn" type="button" aria-pressed="false">
-          <span>TOUCH UI: OFF</span>
-        </button>
-        <button id="btn-start-quit" class="btn-danger btn-compact desktop-only" type="button">
-          <span>QUIT TO DESKTOP</span>
-        </button>
-      </div>
-      <div id="gyro-feedback" class="gyro-feedback" aria-live="polite"></div>
+
       <button id="btn-start-update" class="update-banner hidden" type="button">
         <span class="update-banner-dot"></span>
         <span id="start-update-text">UPDATE AVAILABLE — CLICK TO INSTALL</span>
       </button>
-
-      <div class="controls-legend">
-        <span class="legend-mobile"><b>Mobile:</b> Tilt / Left Pad Steer &bull; Left H-Brake &bull; Right BRK / GAS &bull; Top BEAMS / CAR</span>
-        <span class="legend-desktop"><b>PC &amp; Wheel:</b> W/&uarr; Gas &bull; S/&darr; Brake/Rev &bull; A/D Steer &bull; Space H-Brake &bull; C Cam (Chase/Driver/Hood/Bumper) &bull; Hold V Rear POV &bull; T TCS &bull; L/F Beams &bull; E/Q Shift &bull; Esc Pause &bull; F11 Fullscreen</span>
-      </div>
     </div>
   </section>
 

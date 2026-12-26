@@ -14,6 +14,7 @@ import {
 } from './carModels.js';
 import { attachCarLicensePlates } from './licensePlate.js';
 import { projectHighwayPoint } from './highway.js';
+import { PERF } from './perf.js';
 
 const _trafficProj = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 
@@ -503,10 +504,14 @@ export function createTraffic(threeScene) {
       return updateSharedTraffic(dt, physicsState, isPlaying);
     }
 
-    // Dynamic spawn pacing: scales up smoothly as speed & run duration grow (balanced for 5 lanes)
+    // Dynamic spawn pacing: scales up smoothly as speed & run duration grow (mobile-tuned active cap for smooth FPS)
     const difficulty = Math.min(1, elapsedDriving / 90);
     const activeCount = countActiveAhead();
-    const targetActive = isPlaying ? Math.round(10 + difficulty * 7) : 8;
+    const minActive = PERF.trafficMinActive;
+    const maxActive = PERF.trafficMaxActive;
+    const targetActive = isPlaying
+      ? Math.round(minActive + difficulty * (maxActive - minActive))
+      : Math.max(5, minActive - 2);
 
     spawnCooldown -= dt;
     if (spawnCooldown <= 0 && activeCount < targetActive) {
