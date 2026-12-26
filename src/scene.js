@@ -1334,12 +1334,10 @@ export function createScene(canvas, options = {}) {
     scene.add(chaseRimDir);
   }
 
-  // Soft cockpit interior fill light (Desktop; skipped on mobile to keep shader light loop lean)
-  const cockpitLight = new THREE.PointLight(0x9ecaff, 0, 2.6, 2);
-  cockpitLight.position.set(0, 1.15, 0.1);
-  if (PERF.useExtraPointLights) {
-    scene.add(cockpitLight);
-  }
+  // Soft cockpit interior fill light (enabled on mobile & desktop, intensity = 0 outside Driver POV!)
+  const cockpitLight = new THREE.PointLight(0xcfe0ff, 0, 2.5, 2);
+  cockpitLight.position.set(0, 1.18, -0.14);
+  scene.add(cockpitLight);
 
   // Pooled overhead moving streetlights (warm amber + cool cyan reflections on mobile & desktop!)
   const dynamicLightA = new THREE.PointLight(0xffb45c, 46, 56, 1.4);
@@ -2124,14 +2122,19 @@ export function createScene(canvas, options = {}) {
   let lastGlassCarRef = null;
 
   function syncPlayerGlassForCamera(car, isDriver) {
-    if (!car || !car.glassMats || car.glassMats.length === 0) return;
+    if (!car) return;
     if (lastGlassCarRef === car && lastGlassDriverState === isDriver) return;
     lastGlassCarRef = car;
     lastGlassDriverState = isDriver;
-    for (let i = 0; i < car.glassMats.length; i++) {
-      const m = car.glassMats[i];
-      if (!m) continue;
-      m.opacity = isDriver ? 0.07 : (m.userData?.chaseOpacity ?? 0.68);
+    if (car.glassMats && car.glassMats.length > 0) {
+      for (let i = 0; i < car.glassMats.length; i++) {
+        const m = car.glassMats[i];
+        if (!m) continue;
+        m.opacity = isDriver ? 0.07 : (m.userData?.chaseOpacity ?? 0.68);
+      }
+    }
+    if (car.driverHands) {
+      car.driverHands.setVisible(isDriver);
     }
   }
 
@@ -2285,12 +2288,32 @@ export function createScene(canvas, options = {}) {
     streaks.push(mesh);
   }
 
-  // Camera state
+  // Camera state & per-car live Driver POV seat adjustment offset
   let cameraModeIdx = 0;
   let camShake = 0;
   let exhaustFlashTimer = 0;
   let camCurrentX = 0;
   let camCurrentRoll = 0;
+  const seatOffset = { x: 0, y: 0, z: 0, pitchDeg: 0, fovOffset: 0 };
+
+  function clampSeatVal(v, min, max) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  function setSeatOffset(next) {
+    seatOffset.x = clampSeatVal(next?.x, -0.10, 0.10);
+    seatOffset.y = clampSeatVal(next?.y, -0.12, 0.12);
+    seatOffset.z = clampSeatVal(next?.z, -0.18, 0.18);
+    seatOffset.pitchDeg = clampSeatVal(next?.pitchDeg, -8, 8);
+    seatOffset.fovOffset = clampSeatVal(next?.fovOffset, -10, 14);
+    return { ...seatOffset };
+  }
+
+  function getSeatOffset() {
+    return { ...seatOffset };
+  }
 
   function addCameraShake(amount) {
     camShake = Math.min(1.0, camShake + amount);
@@ -2298,6 +2321,14 @@ export function createScene(canvas, options = {}) {
 
   function cycleCameraMode() {
     cameraModeIdx = (cameraModeIdx + 1) % CAMERA_MODES.length;
+    return CAMERA_MODES[cameraModeIdx];
+  }
+
+  function setCameraMode(modeName) {
+    const idx = CAMERA_MODES.indexOf(modeName);
+    if (idx >= 0) {
+      cameraModeIdx = idx;
+    }
     return CAMERA_MODES[cameraModeIdx];
   }
 
@@ -2892,7 +2923,7 @@ export function createScene(canvas, options = {}) {
       playerCar.spinMeshes[i].rotation.x = -physicsState.wheelSpin;
     }
     if (playerCar.steeringWheelSpin) {
-      playerCar.steeringWheelSpin.rotation.z = -physicsState.steerAngle * 1.55;
+      playerCar.steeringWheelSpin.rotation.z = -physicsState.steerAngle * 0.94;
     }
 
     // ---- Headlight Modes: LOW / HIGH BEAMS / RAPID WIG-WAG STROBE (+ F Flash-to-Pass!) ----
@@ -3127,6 +3158,16 @@ export function createScene(canvas, options = {}) {
     const isDriverPov = mode === 'DRIVER' && !rearViewActive;
     syncPlayerGlassForCamera(playerCar, isDriverPov);
 
+    // Update articulated 3D driver forearms & live cockpit Curved Display only in Driver POV
+    if (isDriverPov) {
+      if (playerCar.driverHands) {
+        playerCar.driverHands.update();
+      }
+      if (playerCar.cockpitDisplay) {
+        playerCar.cockpitDisplay.update(physicsState, performance.now());
+      }
+    }
+
     const desiredNear = isDriverPov ? 0.06 : 0.15;
     if (camera.near !== desiredNear) {
       camera.near = desiredNear;
@@ -3191,7 +3232,7 @@ export function createScene(canvas, options = {}) {
       const targetFov = (69 + speedRatio * 15) * aspectDamp;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 7 * dt);
     } else if (isDriverPov) {
-      // First-person interior Driver Seat POV (follows road pitch & curves cleanly!)
+      // First-person interior Driver Seat POV (supports live user seat position, pitch & FOV offsets!)
       playerCar.root.visible = true;
       camCurrentX = physicsState.x;
       const eye = playerCar.driverEye || [-0.36, 1.04, 0.08];
@@ -3199,20 +3240,21 @@ export function createScene(canvas, options = {}) {
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
       const headLeanX = Math.max(-0.028, Math.min(0.028, -physicsState.vx * 0.0022));
-      const lx = eye[0] + headLeanX;
-      const lz = eye[2];
-      const ly = eye[1] + engineVib - (physicsState.pitch + roadPitch) * lz + shakeY * 0.14;
+      const lx = eye[0] + seatOffset.x + headLeanX;
+      const lz = eye[2] + seatOffset.z;
+      const ly = eye[1] + seatOffset.y + engineVib - (physicsState.pitch + roadPitch) * lz + shakeY * 0.14;
       const wx = physicsState.x + lx * cosY + lz * sinY;
       const wz = -lx * sinY + lz * cosY;
       _camPos.set(wx + shakeX * 0.14, ly, wz);
-      projectHighwayPoint(physicsState.x + lx, eye[1] - 0.06, 40, _hProj2);
+      const seatLookDy = Math.tan((seatOffset.pitchDeg * Math.PI) / 180) * 40;
+      projectHighwayPoint(physicsState.x + lx, eye[1] + seatOffset.y - 0.06 + seatLookDy, 40, _hProj2);
       const lookYaw = yaw - physicsState.steerAngle * 0.055;
       _camLook.set(
         _hProj2.x - Math.sin(lookYaw) * 14,
         _hProj2.y + physicsState.pitch * 5.0,
         _hProj2.z
       );
-      const targetFov = (70 + speedRatio * 10) * aspectDamp;
+      const targetFov = Math.max(50, Math.min(92, (70 + speedRatio * 10 + seatOffset.fovOffset) * aspectDamp));
       camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
     } else if (mode === 'HOOD') {
       playerCar.root.visible = true;
@@ -3249,10 +3291,11 @@ export function createScene(canvas, options = {}) {
       camera.updateProjectionMatrix();
     }
 
-    // Soft interior cabin fill light ONLY in Driver POV so dashboard & steering wheel gleam at night!
+    // Subtle low-mounted cabin bounce light ONLY in Driver POV (keeps Night headliner dark & moody!)
     if (isDriverPov) {
-      cockpitLight.position.set(physicsState.x, 1.24, -0.05);
-      cockpitLight.intensity = envMode === 'day' ? 0.28 : 1.45;
+      const eye = playerCar.driverEye || [-0.36, 1.04, 0.08];
+      cockpitLight.position.set(physicsState.x + eye[0] * 0.4, eye[1] - 0.16, -0.04);
+      cockpitLight.intensity = envMode === 'day' ? 0.12 : 0.46;
     } else if (cockpitLight.intensity !== 0) {
       cockpitLight.intensity = 0;
     }
@@ -3290,7 +3333,10 @@ export function createScene(canvas, options = {}) {
     emitSparks,
     addCameraShake,
     cycleCameraMode,
+    setCameraMode,
     getCameraMode,
+    setSeatOffset,
+    getSeatOffset,
     laneCount: LANE_COUNT,
   };
 }

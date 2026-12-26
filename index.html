@@ -102,6 +102,11 @@
           <span class="pill-label">TCS</span>
           <span id="tcs-state" class="pill-state">ON</span>
         </button>
+        <button id="btn-seat" class="hud-pill" type="button" aria-expanded="false" title="Adjust Driver Seat Position">
+          <span class="pill-dot seat-dot" id="seat-dot"></span>
+          <span class="pill-label">SEAT</span>
+          <span id="seat-state" class="pill-state">POS</span>
+        </button>
         <button id="btn-beams" class="hud-pill" type="button" title="High Beams / Strobe Lights (L to cycle, hold F to flash)">
           <span class="pill-dot beam-dot" id="beam-dot"></span>
           <span class="pill-label">BEAMS</span>
@@ -125,6 +130,63 @@
         </button>
       </div>
     </header>
+
+    <!-- Live Driver Seat Position Adjuster Popover -->
+    <div id="hud-seat-panel" class="seat-panel hidden" role="dialog" aria-label="Seat Position Adjuster" aria-hidden="true">
+      <div class="seat-panel-head">
+        <span class="seat-panel-title">SEAT POSITION</span>
+        <span id="seat-car-tag" class="seat-car-tag">ATECA</span>
+      </div>
+      <div class="seat-row">
+        <span class="seat-label">HEIGHT</span>
+        <div class="seat-ctrl">
+          <button class="seat-step-btn" type="button" data-seat-axis="y" data-seat-step="-0.01" aria-label="Lower Seat">&minus;</button>
+          <input id="seat-y" class="seat-slider" type="range" min="-12" max="12" step="0.5" value="0" aria-label="Seat Height" />
+          <button class="seat-step-btn" type="button" data-seat-axis="y" data-seat-step="0.01" aria-label="Raise Seat">+</button>
+        </div>
+        <span id="seat-y-val" class="seat-val tabular">0.0</span>
+      </div>
+      <div class="seat-row">
+        <span class="seat-label">FWD / BACK</span>
+        <div class="seat-ctrl">
+          <button class="seat-step-btn" type="button" data-seat-axis="z" data-seat-step="-0.01" aria-label="Move Seat Forward">&minus;</button>
+          <input id="seat-z" class="seat-slider" type="range" min="-18" max="18" step="0.5" value="0" aria-label="Seat Forward Back" />
+          <button class="seat-step-btn" type="button" data-seat-axis="z" data-seat-step="0.01" aria-label="Move Seat Back">+</button>
+        </div>
+        <span id="seat-z-val" class="seat-val tabular">0.0</span>
+      </div>
+      <div class="seat-row">
+        <span class="seat-label">SIDE</span>
+        <div class="seat-ctrl">
+          <button class="seat-step-btn" type="button" data-seat-axis="x" data-seat-step="-0.01" aria-label="Move Seat Left">&minus;</button>
+          <input id="seat-x" class="seat-slider" type="range" min="-10" max="10" step="0.5" value="0" aria-label="Seat Left Right" />
+          <button class="seat-step-btn" type="button" data-seat-axis="x" data-seat-step="0.01" aria-label="Move Seat Right">+</button>
+        </div>
+        <span id="seat-x-val" class="seat-val tabular">0.0</span>
+      </div>
+      <div class="seat-row">
+        <span class="seat-label">TILT</span>
+        <div class="seat-ctrl">
+          <button class="seat-step-btn" type="button" data-seat-axis="pitchDeg" data-seat-step="-1" aria-label="Tilt Look Down">&minus;</button>
+          <input id="seat-pitch" class="seat-slider" type="range" min="-8" max="8" step="0.5" value="0" aria-label="Seat Look Tilt" />
+          <button class="seat-step-btn" type="button" data-seat-axis="pitchDeg" data-seat-step="1" aria-label="Tilt Look Up">+</button>
+        </div>
+        <span id="seat-pitch-val" class="seat-val tabular">0&deg;</span>
+      </div>
+      <div class="seat-row">
+        <span class="seat-label">FOV</span>
+        <div class="seat-ctrl">
+          <button class="seat-step-btn" type="button" data-seat-axis="fovOffset" data-seat-step="-1" aria-label="Narrow FOV">&minus;</button>
+          <input id="seat-fov" class="seat-slider" type="range" min="-10" max="14" step="1" value="0" aria-label="Seat Field of View" />
+          <button class="seat-step-btn" type="button" data-seat-axis="fovOffset" data-seat-step="1" aria-label="Widen FOV">+</button>
+        </div>
+        <span id="seat-fov-val" class="seat-val tabular">0&deg;</span>
+      </div>
+      <div class="seat-panel-actions">
+        <button id="btn-seat-reset" class="seat-action-btn" type="button">RESET</button>
+        <button id="btn-seat-done" class="seat-action-btn primary" type="button">DONE</button>
+      </div>
+    </div>
 
     <!-- Bottom Controls & Speedometer -->
     <footer class="hud-bottom">

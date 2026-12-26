@@ -3,6 +3,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { attachCarLicensePlates } from './licensePlate.js';
+import {
+  upgradeM4CSLInteriorMaterials,
+  attachSteeringWheelExtras,
+  attachM4CSLCurvedDisplay,
+  attachDriverHandsRig,
+} from './cockpitEnhancements.js';
 import { PERF } from './perf.js';
 
 // ============================================================================
@@ -258,7 +264,7 @@ export const PLAYER_MODEL_CONFIGS = Object.freeze({
     wheelNodeMatch: /WHEEL_[LR][FR]/i,
     steerWheelMatch: /STEER_HR/i,
     steerTilt: 0.34,
-    driverEye: [-0.366, 1.04, 0.14],
+    driverEye: [-0.358, 1.015, 0.155],
     headlightPos: [0.68, 0.59, -2.06],
     taillightPos: [0.66, 0.81, 2.18],
     exhaustOffsets: [-0.34, 0.34],
@@ -753,6 +759,12 @@ function enhanceCarMaterials(container, config, options = {}) {
     const origList = Array.isArray(obj.material) ? obj.material : [obj.material];
     const nextList = origList.map((mat) => {
       if (!mat) return mat;
+
+      // Preserve bespoke upgraded interior materials (e.g. M4 CSL twill carbon, Alcantara, M red accents)
+      if (mat.userData?.redlineCustomInterior) {
+        boostMaterialAnisotropy(mat, 8);
+        return mat;
+      }
 
       const mName = mat.name || '';
       const oName = obj.name || '';
@@ -1722,9 +1734,18 @@ function rigSteeringWheel(container, config) {
   });
   if (mergedMeshes.length === 0) return null;
 
+  const localBox = new THREE.Box3();
+  for (let i = 0; i < mergedMeshes.length; i++) {
+    const g = mergedMeshes[i].geometry;
+    if (g && g.boundingBox) localBox.union(g.boundingBox);
+  }
+  const halfSpanX = localBox.isEmpty() ? 0.175 : Math.max(Math.abs(localBox.min.x), Math.abs(localBox.max.x));
+  const rimRadius = Math.max(0.12, Math.min(0.168, halfSpanX - 0.021));
+
   return {
     pivotPos,
     tilt,
+    rimRadius,
     meshes: mergedMeshes.map((m) => ({ geometry: m.geometry, material: m.material })),
   };
 }
@@ -1950,6 +1971,9 @@ export function loadPlayerCarPrototype(carId) {
 
     const { container, dims } = normalizeModelTransform(rawScene, config);
     hideExistingPlateMeshes(container, config);
+    if (carId === 'm4csl') {
+      upgradeM4CSLInteriorMaterials(container);
+    }
     const useMeshShadow = PERF.useShadows && !PERF.useShadowProxy;
     const { headlightMats, taillightMats, brakeLightMats, glassMats } = enhanceCarMaterials(container, config, {
       isPlayer: true,
@@ -2012,8 +2036,9 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
     receiveShadow: useMeshShadow,
   });
 
-  // Rigged interior steering wheel (rotates with steerAngle in Driver POV!)
+  // Rigged interior steering wheel + 3D driver hands & forearms (rotates with steerAngle in Driver POV!)
   let steeringWheelSpin = null;
+  let driverHands = null;
   if (proto.steeringWheelProto) {
     const swp = proto.steeringWheelProto;
     const swPivot = new THREE.Group();
@@ -2026,9 +2051,19 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
       m.receiveShadow = useMeshShadow;
       steeringWheelSpin.add(m);
     }
+    attachSteeringWheelExtras(carId, steeringWheelSpin);
     swPivot.add(steeringWheelSpin);
     rig.bodyGroup.add(swPivot);
+
+    driverHands = attachDriverHandsRig(rig.bodyGroup, swPivot, steeringWheelSpin, {
+      carId,
+      rimRadius: carId === 'm4csl' ? 0.156 : (swp.rimRadius || 0.152),
+      tubeRadius: carId === 'm4gt3' ? 0.016 : 0.0185,
+    });
   }
+
+  // Continuous live BMW Curved Display (iDrive 8 M Track Cluster + M MODE: TRACK) for M4 CSL
+  const cockpitDisplay = carId === 'm4csl' ? attachM4CSLCurvedDisplay(rig.bodyGroup) : null;
 
   const steerPivots = [];
   const spinMeshes = [];
@@ -2055,6 +2090,8 @@ export async function loadPlayerCarGLB(carId, glowTexWarm, glowTexRed) {
     steerPivots,
     spinMeshes,
     steeringWheelSpin,
+    driverHands,
+    cockpitDisplay,
     driverEye: proto.config.driverEye || [-0.36, 1.04, 0.08],
     headlightMats: proto.headlightMats,
     taillightMats: proto.taillightMats,

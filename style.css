@@ -663,6 +663,193 @@ body {
   box-shadow: 0 0 12px var(--amber) !important;
 }
 
+.pill-dot.seat-dot {
+  background: rgba(140, 175, 225, 0.72);
+  box-shadow: none;
+}
+
+.hud-pill.seat-custom .pill-dot.seat-dot {
+  background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+}
+
+.hud-pill.seat-open {
+  border-color: rgba(56, 232, 255, 0.72);
+  background: rgba(10, 32, 46, 0.84);
+}
+
+.hud-pill.seat-open .pill-dot.seat-dot {
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
+}
+
+.hud-pill.seat-open .pill-state {
+  color: var(--cyan);
+}
+
+/* Compact Floating Live Seat Position Adjuster */
+.seat-panel {
+  position: fixed;
+  top: calc(var(--safe-top) + var(--desktop-bar-h) + 46px);
+  right: calc(var(--safe-right) + 14px);
+  width: min(264px, calc(100vw - 28px));
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(8, 12, 22, 0.90);
+  border: 1px solid rgba(56, 232, 255, 0.42);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+  touch-action: manipulation;
+  z-index: 24;
+}
+
+.seat-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.seat-panel-title {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--cyan);
+}
+
+.seat-car-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: rgba(235, 244, 255, 0.8);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.seat-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+}
+
+.seat-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.seat-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.seat-step-btn {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+.seat-step-btn:active {
+  background: rgba(56, 232, 255, 0.25);
+  border-color: var(--cyan);
+  transform: scale(0.92);
+}
+
+.seat-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  outline: none;
+  cursor: pointer;
+}
+
+.seat-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--cyan);
+  border: 2px solid #091220;
+  box-shadow: 0 0 8px rgba(56, 232, 255, 0.65);
+}
+
+.seat-slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--cyan);
+  border: 2px solid #091220;
+  box-shadow: 0 0 8px rgba(56, 232, 255, 0.65);
+}
+
+.seat-val {
+  font-size: 10px;
+  font-weight: 800;
+  text-align: right;
+  color: #eaf4ff;
+}
+
+.seat-panel-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.seat-action-btn {
+  appearance: none;
+  flex: 1;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.seat-action-btn.primary {
+  background: rgba(56, 232, 255, 0.20);
+  border-color: rgba(56, 232, 255, 0.65);
+  color: #fff;
+}
+
+.seat-action-btn:active {
+  transform: scale(0.96);
+}
+
 .hud-pill.gyro-on {
   border-color: rgba(56, 232, 255, 0.65);
   background: rgba(10, 32, 42, 0.75);
@@ -3544,6 +3731,38 @@ body {
   .restart-hint {
     margin-top: 6px;
     font-size: 9.5px;
+  }
+
+  .seat-panel {
+    top: calc(var(--safe-top) + var(--desktop-bar-h) + 38px);
+    right: calc(var(--safe-right) + 8px);
+    width: min(226px, calc(100vw - 16px));
+    padding: 7px 9px;
+    gap: 5px;
+  }
+
+  .seat-row {
+    grid-template-columns: 54px 1fr 30px;
+    gap: 4px;
+  }
+
+  .seat-label {
+    font-size: 8px;
+  }
+
+  .seat-step-btn {
+    width: 20px;
+    height: 20px;
+    font-size: 12px;
+  }
+
+  .seat-val {
+    font-size: 9px;
+  }
+
+  .seat-action-btn {
+    padding: 5px 6px;
+    font-size: 8.5px;
   }
 }
 

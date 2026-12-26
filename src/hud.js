@@ -23,6 +23,9 @@ export function createHUD(callbacks) {
     onRequestGyro,
     onToggleGyro,
     onToggleTCS,
+    onToggleSeatPanel,
+    onUpdateSeatOffset,
+    onResetSeatOffset,
     onTogglePDK,
     onCycleCamera,
     onToggleMute,
@@ -94,6 +97,23 @@ export function createHUD(callbacks) {
   const btnTcs = document.getElementById('btn-tcs');
   const tcsDot = document.getElementById('tcs-dot');
   const tcsState = document.getElementById('tcs-state');
+
+  const btnSeat = document.getElementById('btn-seat');
+  const seatPanel = document.getElementById('hud-seat-panel');
+  const seatCarTag = document.getElementById('seat-car-tag');
+  const seatSliderY = document.getElementById('seat-y');
+  const seatSliderZ = document.getElementById('seat-z');
+  const seatSliderX = document.getElementById('seat-x');
+  const seatSliderPitch = document.getElementById('seat-pitch');
+  const seatSliderFov = document.getElementById('seat-fov');
+  const seatValY = document.getElementById('seat-y-val');
+  const seatValZ = document.getElementById('seat-z-val');
+  const seatValX = document.getElementById('seat-x-val');
+  const seatValPitch = document.getElementById('seat-pitch-val');
+  const seatValFov = document.getElementById('seat-fov-val');
+  const btnSeatReset = document.getElementById('btn-seat-reset');
+  const btnSeatDone = document.getElementById('btn-seat-done');
+  const seatStepButtons = seatPanel ? seatPanel.querySelectorAll('[data-seat-axis]') : [];
 
   const btnPdk = document.getElementById('btn-pdk');
   const pdkLabel = document.getElementById('pdk-label');
@@ -298,6 +318,8 @@ export function createHUD(callbacks) {
   let toastTimer = 0;
   let flashTimer = 0;
   let pauseModalOpen = false;
+  let seatPanelOpen = false;
+  let cachedSeatOffset = { x: 0, y: 0, z: 0, pitchDeg: 0, fovOffset: 0 };
   let mpModalOpen = false;
   let mpDialogMode = 'create'; // 'create' | 'join' | 'room'
   let updateModalOpen = false;
@@ -381,7 +403,50 @@ export function createHUD(callbacks) {
   blurAfterClick(btnUpdateLater, onDismissUpdateModal);
   blurAfterClick(btnCar, onCycleCar);
   blurAfterClick(btnTcs, onToggleTCS);
+  blurAfterClick(btnSeat, onToggleSeatPanel);
+  blurAfterClick(btnSeatReset, onResetSeatOffset);
+  blurAfterClick(btnSeatDone, () => setSeatPanelOpen(false));
   blurAfterClick(btnPdk, onTogglePDK);
+
+  // Stop touch/pointer events inside Seat Adjuster from leaking into touch steering/pedals
+  if (seatPanel) {
+    const stopSeatEvt = (e) => e.stopPropagation();
+    seatPanel.addEventListener('pointerdown', stopSeatEvt);
+    seatPanel.addEventListener('touchstart', stopSeatEvt, { passive: true });
+  }
+
+  function emitSeatChange(partial) {
+    const next = { ...cachedSeatOffset, ...partial };
+    if (onUpdateSeatOffset) onUpdateSeatOffset(next);
+  }
+
+  if (seatSliderY) {
+    seatSliderY.addEventListener('input', () => emitSeatChange({ y: Number(seatSliderY.value) / 100 }));
+  }
+  if (seatSliderZ) {
+    seatSliderZ.addEventListener('input', () => emitSeatChange({ z: Number(seatSliderZ.value) / 100 }));
+  }
+  if (seatSliderX) {
+    seatSliderX.addEventListener('input', () => emitSeatChange({ x: Number(seatSliderX.value) / 100 }));
+  }
+  if (seatSliderPitch) {
+    seatSliderPitch.addEventListener('input', () => emitSeatChange({ pitchDeg: Number(seatSliderPitch.value) }));
+  }
+  if (seatSliderFov) {
+    seatSliderFov.addEventListener('input', () => emitSeatChange({ fovOffset: Number(seatSliderFov.value) }));
+  }
+  for (let i = 0; i < seatStepButtons.length; i++) {
+    const sb = seatStepButtons[i];
+    sb.addEventListener('click', () => {
+      sb.blur();
+      const axis = sb.getAttribute('data-seat-axis');
+      const delta = Number(sb.getAttribute('data-seat-step')) || 0;
+      if (!axis) return;
+      const cur = Number(cachedSeatOffset[axis]) || 0;
+      const nextVal = Math.round((cur + delta) * 1000) / 1000;
+      emitSeatChange({ [axis]: nextVal });
+    });
+  }
   blurAfterClick(btnBeams, onCycleBeams);
   blurAfterClick(btnCam, onCycleCamera);
 
@@ -560,8 +625,63 @@ export function createHUD(callbacks) {
   if (btnStepBackSettings) btnStepBackSettings.addEventListener('click', () => setStartStep('settings'));
   if (btnStepChangeCar) btnStepChangeCar.addEventListener('click', () => setStartStep('car'));
 
+  function setSeatPanelOpen(open) {
+    seatPanelOpen = Boolean(open);
+    if (seatPanel) {
+      seatPanel.classList.toggle('hidden', !seatPanelOpen);
+      seatPanel.setAttribute('aria-hidden', String(!seatPanelOpen));
+    }
+    if (btnSeat) {
+      btnSeat.classList.toggle('seat-open', seatPanelOpen);
+      btnSeat.setAttribute('aria-expanded', String(seatPanelOpen));
+    }
+  }
+
+  function isSeatPanelOpen() {
+    return seatPanelOpen;
+  }
+
+  function setSeatDisplay(offset, carLabel) {
+    const o = offset || { x: 0, y: 0, z: 0, pitchDeg: 0, fovOffset: 0 };
+    cachedSeatOffset = {
+      x: Number(o.x) || 0,
+      y: Number(o.y) || 0,
+      z: Number(o.z) || 0,
+      pitchDeg: Number(o.pitchDeg) || 0,
+      fovOffset: Number(o.fovOffset) || 0,
+    };
+    const cmY = Math.round(cachedSeatOffset.y * 1000) / 10;
+    const cmZ = Math.round(cachedSeatOffset.z * 1000) / 10;
+    const cmX = Math.round(cachedSeatOffset.x * 1000) / 10;
+    const degP = Math.round(cachedSeatOffset.pitchDeg * 10) / 10;
+    const degF = Math.round(cachedSeatOffset.fovOffset);
+    const fmtCm = (v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1));
+    const fmtDeg = (v) => (v > 0 ? `+${v}°` : `${v}°`);
+
+    if (seatSliderY) seatSliderY.value = String(cmY);
+    if (seatSliderZ) seatSliderZ.value = String(cmZ);
+    if (seatSliderX) seatSliderX.value = String(cmX);
+    if (seatSliderPitch) seatSliderPitch.value = String(degP);
+    if (seatSliderFov) seatSliderFov.value = String(degF);
+    if (seatValY) seatValY.textContent = fmtCm(cmY);
+    if (seatValZ) seatValZ.textContent = fmtCm(cmZ);
+    if (seatValX) seatValX.textContent = fmtCm(cmX);
+    if (seatValPitch) seatValPitch.textContent = fmtDeg(degP);
+    if (seatValFov) seatValFov.textContent = fmtDeg(degF);
+    if (seatCarTag && carLabel) seatCarTag.textContent = carLabel;
+
+    const isCustom =
+      Math.abs(cmY) > 0.05 ||
+      Math.abs(cmZ) > 0.05 ||
+      Math.abs(cmX) > 0.05 ||
+      Math.abs(degP) > 0.05 ||
+      Math.abs(degF) > 0.05;
+    if (btnSeat) btnSeat.classList.toggle('seat-custom', isCustom);
+  }
+
   function showMenu(bestScore) {
     setPauseModalOpen(false);
+    setSeatPanelOpen(false);
     if (hudEl) {
       hudEl.classList.add('hidden');
       hudEl.setAttribute('aria-hidden', 'true');
@@ -588,6 +708,7 @@ export function createHUD(callbacks) {
 
   function setPauseModalOpen(open) {
     pauseModalOpen = Boolean(open);
+    if (pauseModalOpen) setSeatPanelOpen(false);
     if (overlayPause) {
       overlayPause.classList.toggle('visible', pauseModalOpen);
       overlayPause.setAttribute('aria-hidden', String(!pauseModalOpen));
@@ -865,6 +986,7 @@ export function createHUD(callbacks) {
   }
 
   function showCrashSummary(summary) {
+    setSeatPanelOpen(false);
     if (crashScoreEl) crashScoreEl.textContent = Math.floor(summary.score).toLocaleString();
     if (crashTopSpeedEl) crashTopSpeedEl.textContent = `${Math.round(summary.topSpeedKmh)} KM/H`;
     if (crashNearMissesEl) crashNearMissesEl.textContent = String(summary.nearMisses);
@@ -1529,6 +1651,9 @@ export function createHUD(callbacks) {
     showCrashSummary,
     setPauseModalOpen,
     isPauseModalOpen,
+    setSeatPanelOpen,
+    isSeatPanelOpen,
+    setSeatDisplay,
     setMultiplayerModalState,
     setMultiplayerFeedback,
     setMultiplayerRoster,

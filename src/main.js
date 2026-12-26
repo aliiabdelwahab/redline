@@ -13,6 +13,7 @@ const VOLUME_KEY = 'redline_volume_v1';
 const TOUCH_CONTROLS_KEY = 'redline_touch_controls_v1';
 const NICKNAME_KEY = 'redline_mp_nickname_v1';
 const ENV_MODE_KEY = 'redline_env_mode_v1';
+const SEAT_OFFSETS_KEY = 'redline_seat_offsets_v1';
 const CHEAT_M4CSL_KEY = 'redline_cheat_m4csl_v1';
 const CHEAT_ALL_CARS_KEY = 'redline_cheat_all_cars_v1';
 const DEFAULT_VOLUME = 0.5;
@@ -44,6 +45,27 @@ function loadCheatAllCars() {
 function saveCheatAllCars(unlocked) {
   try {
     if (unlocked) window.localStorage.setItem(CHEAT_ALL_CARS_KEY, '1');
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+const DEFAULT_SEAT_OFFSET = Object.freeze({ x: 0, y: 0, z: 0, pitchDeg: 0, fovOffset: 0 });
+
+function loadAllSeatOffsets() {
+  try {
+    const raw = window.localStorage.getItem(SEAT_OFFSETS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveAllSeatOffsets(map) {
+  try {
+    window.localStorage.setItem(SEAT_OFFSETS_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage restrictions
   }
@@ -635,6 +657,7 @@ function init() {
     sceneMgr.setCar(preset.id);
     audio.setCar(preset.id);
     hud.setCarDisplay(preset);
+    applySeatOffsetForCar(preset.id);
     saveSelectedCar(preset.id);
     if (multiplayer.isConnected()) {
       multiplayer.sendProfile({ carId: preset.id });
@@ -679,6 +702,41 @@ function init() {
     if (mode === 'paused') {
       sceneMgr.update(0, physics.state, false);
     }
+  }
+
+  const seatOffsetsByCar = loadAllSeatOffsets();
+
+  function applySeatOffsetForCar(carId) {
+    const saved = seatOffsetsByCar[carId] || DEFAULT_SEAT_OFFSET;
+    const applied = sceneMgr.setSeatOffset(saved);
+    const preset = CAR_PRESETS[carId];
+    hud.setSeatDisplay(applied, preset ? preset.shortName : String(carId || '').toUpperCase());
+  }
+
+  function handleToggleSeatPanel() {
+    if (hud.isUpdateModalOpen() || hud.isMultiplayerModalOpen()) return;
+    audio.unlock();
+    const nextOpen = !hud.isSeatPanelOpen();
+    if (nextOpen && sceneMgr.getCameraMode() !== 'DRIVER') {
+      const label = sceneMgr.setCameraMode('DRIVER');
+      hud.setCameraDisplay(label);
+    }
+    hud.setSeatPanelOpen(nextOpen);
+    applySeatOffsetForCar(physics.state.carId);
+  }
+
+  function handleUpdateSeatOffset(next) {
+    const carId = physics.state.carId;
+    const applied = sceneMgr.setSeatOffset(next);
+    seatOffsetsByCar[carId] = applied;
+    saveAllSeatOffsets(seatOffsetsByCar);
+    const preset = CAR_PRESETS[carId];
+    hud.setSeatDisplay(applied, preset ? preset.shortName : '');
+  }
+
+  function handleResetSeatOffset() {
+    audio.unlock();
+    handleUpdateSeatOffset(DEFAULT_SEAT_OFFSET);
   }
 
   function handleToggleTCS() {
@@ -827,6 +885,9 @@ function init() {
     onRequestGyro: handleRequestGyro,
     onToggleGyro: handleToggleGyro,
     onToggleTCS: handleToggleTCS,
+    onToggleSeatPanel: handleToggleSeatPanel,
+    onUpdateSeatOffset: handleUpdateSeatOffset,
+    onResetSeatOffset: handleResetSeatOffset,
     onTogglePDK: handleTogglePDK,
     onCycleCamera: handleCycleCamera,
     onToggleMute: handleToggleMute,
@@ -904,6 +965,8 @@ function init() {
       handleCancelMultiplayer();
     } else if (hud.isWheelModalOpen()) {
       handleCloseWheelModal();
+    } else if (hud.isSeatPanelOpen()) {
+      hud.setSeatPanelOpen(false);
     } else if (mode === 'playing') {
       pauseGame();
     } else if (mode === 'paused') {
@@ -924,6 +987,7 @@ function init() {
   hud.setCarUnlocks(bestScore, CAR_PRESETS, getCheatUnlockFlags());
   hud.setBeamDisplay(sceneMgr.getBeamMode());
   hud.setTCSDisplay(physics.state.tcsEnabled);
+  applySeatOffsetForCar(physics.state.carId);
   hud.setPDKDisplay(physics.state.pdkManual);
   hud.setCameraDisplay(sceneMgr.getCameraMode());
   hud.setGyroDisplay(false, '');
