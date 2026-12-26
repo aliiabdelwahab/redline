@@ -1,4 +1,4 @@
-const CACHE_NAME = 'redline-v29';
+const CACHE_NAME = 'redline-v30';
 
 const LOCAL_ASSETS = [
   './',

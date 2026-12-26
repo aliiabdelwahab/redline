@@ -53,10 +53,14 @@ const _pA = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 const _pB = { x: 0, y: 0, z: 0, heading: 0, pitch: 0 };
 const _mat = new THREE.Matrix4();
 const _pos = new THREE.Vector3();
+const _posB = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _upVec = Object.freeze(new THREE.Vector3(0, 1, 0));
 const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _scale = new THREE.Vector3(1, 1, 1);
-const _zeroScale = new THREE.Vector3(0, 0, 0);
+const _oneScale = Object.freeze(new THREE.Vector3(1, 1, 1));
+const _zeroScale = Object.freeze(new THREE.Vector3(0, 0, 0));
 
 function smoothstep(e0, e1, x) {
   const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
@@ -1090,73 +1094,44 @@ function buildTunnelPortal(signTex, concreteMat, rockMat, isExit = false) {
 // Tahya Masr Nile Cable-Stayed Suspension Bridge Pylon Builder
 // ============================================================================
 
-function buildBridgePylon(concreteMat, cableMat, ledMat, beaconMat) {
+function buildBridgePylon(concreteMat, ledMat, beaconMat) {
   const g = new THREE.Group();
 
-  // Twin massive A-frame concrete legs rising from -18m (Nile piers) to +54m apex!
+  // Twin massive A-frame concrete legs rising outside the ±10.31m barriers from -18m (Nile piers) to +54m apex!
   const legGeo = new THREE.BoxGeometry(2.4, 72, 3.4);
   for (const side of [-1, 1]) {
     const leg = new THREE.Mesh(legGeo, concreteMat);
-    leg.position.set(side * 10.8, 17.0, 0);
-    leg.rotation.z = side * 0.115; // Iconic inward A-frame taper!
+    leg.position.set(side * 12.0, 17.0, 0);
+    leg.rotation.z = side * 0.085; // Clean A-frame taper keeping cables well outside all 5 lanes!
     g.add(leg);
 
     // Lower river pier plinth
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.2, 18, 6.4), concreteMat);
-    plinth.position.set(side * 12.6, -9.5, 0);
+    plinth.position.set(side * 13.4, -9.5, 0);
     g.add(plinth);
 
     // Vertical glowing cyan/gold architectural LED accent strip up each pylon face
     const strip = new THREE.Mesh(new THREE.BoxGeometry(0.38, 52, 0.38), ledMat);
-    strip.position.set(side * 9.8, 25.5, 1.85);
-    strip.rotation.z = side * 0.115;
+    strip.position.set(side * 11.1, 25.5, 1.85);
+    strip.rotation.z = side * 0.085;
     g.add(strip);
   }
 
   // Three horizontal structural portal crossbeams connecting the A-frame legs
-  const beamLow = new THREE.Mesh(new THREE.BoxGeometry(21.0, 2.0, 2.6), concreteMat);
+  const beamLow = new THREE.Mesh(new THREE.BoxGeometry(23.6, 2.0, 2.6), concreteMat);
   beamLow.position.set(0, 14.5, 0);
-  const beamMid = new THREE.Mesh(new THREE.BoxGeometry(16.6, 2.2, 2.6), concreteMat);
+  const beamMid = new THREE.Mesh(new THREE.BoxGeometry(20.6, 2.2, 2.6), concreteMat);
   beamMid.position.set(0, 32.0, 0);
-  const beamTop = new THREE.Mesh(new THREE.BoxGeometry(12.2, 3.4, 3.2), concreteMat);
+  const beamTop = new THREE.Mesh(new THREE.BoxGeometry(17.4, 3.4, 3.2), concreteMat);
   beamTop.position.set(0, 50.5, 0);
   g.add(beamLow, beamMid, beamTop);
 
   // Glowing crown LED bar + red aviation warning beacon atop the pylon
-  const crownLed = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.55, 3.5), ledMat);
+  const crownLed = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.55, 3.5), ledMat);
   crownLed.position.set(0, 52.3, 0);
   const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), beaconMat);
   beacon.position.set(0, 54.0, 0);
   g.add(crownLed, beacon);
-
-  // 24 Fanned Diagonal Steel Stay Cables (6 fore + 6 aft on both left & right deck edges!)
-  const unitCyl = new THREE.CylinderGeometry(0.085, 0.085, 1, 5);
-  const upVec = new THREE.Vector3(0, 1, 0);
-  const pStart = new THREE.Vector3();
-  const pEnd = new THREE.Vector3();
-  const dirVec = new THREE.Vector3();
-
-  for (const side of [-1, 1]) {
-    for (const zDir of [-1, 1]) {
-      for (let c = 0; c < 6; c++) {
-        const anchorY = 27.0 + c * 4.2;
-        const anchorX = side * (10.8 - (anchorY - 17.0) * 0.115);
-        const deckZ = zDir * (24 + c * 21);
-        const deckX = side * (GUARDRAIL_X + 0.55);
-
-        pStart.set(anchorX, anchorY, 0);
-        pEnd.set(deckX, 0.85, deckZ);
-        dirVec.subVectors(pEnd, pStart);
-        const len = dirVec.length();
-
-        const cable = new THREE.Mesh(unitCyl, cableMat);
-        cable.position.addVectors(pStart, pEnd).multiplyScalar(0.5);
-        cable.scale.set(1, len, 1);
-        cable.quaternion.setFromUnitVectors(upVec, dirVec.normalize());
-        g.add(cable);
-      }
-    }
-  }
 
   return g;
 }
@@ -1267,11 +1242,32 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
 
   const BRIDGE_PYLON_CS = [1460, 1840, 2220];
   const bridgePylons = BRIDGE_PYLON_CS.map((csPos) => {
-    const pylon = buildBridgePylon(bridgeConcreteMat, bridgeCableMat, bridgeLedMat, bridgeBeaconMat);
+    const pylon = buildBridgePylon(bridgeConcreteMat, bridgeLedMat, bridgeBeaconMat);
     pylon.visible = false;
     scene.add(pylon);
     return { csPos, group: pylon };
   });
+
+  // Dynamic curve-following GPU-instanced stay cables (72 cables in 1 draw call, locked to LEFT & RIGHT outer guardrails!)
+  const BRIDGE_CABLE_SPECS = [];
+  for (let pIdx = 0; pIdx < BRIDGE_PYLON_CS.length; pIdx++) {
+    for (const side of [-1, 1]) {
+      for (const sDir of [-1, 1]) {
+        for (let c = 0; c < 6; c++) {
+          const anchorY = 27.0 + c * 4.2;
+          const anchorU = side * (12.0 - (anchorY - 17.0) * 0.085);
+          const sOffset = sDir * (18 + c * 15); // 18..93m along curved deck
+          const deckU = side * (GUARDRAIL_X + 1.35); // Cleanly mounted on outer deck stay-brackets outside ±10.31m barriers!
+          BRIDGE_CABLE_SPECS.push({ pIdx, anchorU, anchorY, sOffset, deckU });
+        }
+      }
+    }
+  }
+  const bridgeCableGeo = new THREE.CylinderGeometry(0.09, 0.09, 1, 5);
+  const bridgeCableInst = new THREE.InstancedMesh(bridgeCableGeo, bridgeCableMat, BRIDGE_CABLE_SPECS.length);
+  bridgeCableInst.frustumCulled = false;
+  bridgeCableInst.visible = false;
+  scene.add(bridgeCableInst);
 
   // 5. Giza Desert: The 3 Great Pyramids of Giza on the LEFT + Sculpted Golden Sand Mountains on the RIGHT!
   const pyramidTex = createPyramidLimestoneTexture(maxAnisotropy);
@@ -1495,24 +1491,24 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
         const sinH = Math.sin(_pA.heading);
 
         // Left & right overhead ceiling light bars (cleanly inside 8.77m curved vault at u = ±4.4!)
-        _mat.compose(_pos.set(_pA.x - 4.4 * cosH, _pA.y + 8.32, _pA.z - 4.4 * sinH), _quat, _scale);
+        _mat.compose(_pos.set(_pA.x - 4.4 * cosH, _pA.y + 8.32, _pA.z - 4.4 * sinH), _quat, _oneScale);
         tunnelLightInst.setMatrixAt(i * 2, _mat);
-        _mat.compose(_pos.set(_pA.x + 4.4 * cosH, _pA.y + 8.32, _pA.z + 4.4 * sinH), _quat, _scale);
+        _mat.compose(_pos.set(_pA.x + 4.4 * cosH, _pA.y + 8.32, _pA.z + 4.4 * sinH), _quat, _oneScale);
         tunnelLightInst.setMatrixAt(i * 2 + 1, _mat);
 
         // Structural lower-wall pilasters (±10.90m, clear of ±10.31m barriers) & fitted upper arch tie-beam
-        _mat.compose(_pos.set(_pA.x - 10.90 * cosH, _pA.y + 2.15, _pA.z - 10.90 * sinH), _quat, _scale);
+        _mat.compose(_pos.set(_pA.x - 10.90 * cosH, _pA.y + 2.15, _pA.z - 10.90 * sinH), _quat, _oneScale);
         tunnelPillarInst.setMatrixAt(i * 2, _mat);
-        _mat.compose(_pos.set(_pA.x + 10.90 * cosH, _pA.y + 2.15, _pA.z + 10.90 * sinH), _quat, _scale);
+        _mat.compose(_pos.set(_pA.x + 10.90 * cosH, _pA.y + 2.15, _pA.z + 10.90 * sinH), _quat, _oneScale);
         tunnelPillarInst.setMatrixAt(i * 2 + 1, _mat);
-        _mat.compose(_pos.set(_pA.x, _pA.y + 8.42, _pA.z), _quat, _scale);
+        _mat.compose(_pos.set(_pA.x, _pA.y + 8.42, _pA.z), _quat, _oneScale);
         tunnelBeamInst.setMatrixAt(i, _mat);
 
         // Emergency green exit doors every ~110m (flush against lower ±11.2m wall!)
         const slotIndex = Math.round(worldS / TUNNEL_FIXTURE_SPACING);
         if (slotIndex % 5 === 0) {
           const exitSide = slotIndex % 10 === 0 ? 1 : -1;
-          _mat.compose(_pos.set(_pA.x + exitSide * 11.02 * cosH, _pA.y + 1.45, _pA.z + exitSide * 11.02 * sinH), _quat, _scale);
+          _mat.compose(_pos.set(_pA.x + exitSide * 11.02 * cosH, _pA.y + 1.45, _pA.z + exitSide * 11.02 * sinH), _quat, _oneScale);
           tunnelExitInst.setMatrixAt(i, _mat);
         } else {
           _mat.compose(_pos.set(0, -100, 0), _quat, _zeroScale);
@@ -1521,7 +1517,7 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
 
         // Ceiling ventilation jet fans every ~88m (centered cleanly below 9.25m crown!)
         if (slotIndex % 4 === 0) {
-          _mat.compose(_pos.set(_pA.x, _pA.y + 8.10, _pA.z), _quat, _scale);
+          _mat.compose(_pos.set(_pA.x, _pA.y + 8.10, _pA.z), _quat, _oneScale);
           tunnelFanInst.setMatrixAt(i, _mat);
         } else {
           _mat.compose(_pos.set(0, -100, 0), _quat, _zeroScale);
@@ -1548,19 +1544,65 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
       tunnelFanInst.visible = false;
     }
 
-    // 4. Tahya Masr Nile Bridge Cable-Stayed Pylons
+    // 4. Tahya Masr Nile Bridge Cable-Stayed Pylons + Curve-Anchored Side Stay Cables
+    const pylonDsList = [1e9, 1e9, 1e9];
+    let anyPylonVisible = false;
     for (let i = 0; i < bridgePylons.length; i++) {
       const bp = bridgePylons[i];
       const ds = nearestCircuitDelta(dist, bp.csPos, 800);
-      if (ds >= visMin - 135 && ds <= visMax + 135) {
+      pylonDsList[i] = ds;
+      if (ds >= visMin - 110 && ds <= visMax + 110 && ds >= -330 && ds <= 350) {
         projectHighwayPoint(0, 0, ds, _pA);
         bp.group.visible = true;
         bp.group.position.set(_pA.x, _pA.y, _pA.z);
         bp.group.rotation.order = 'YXZ';
         bp.group.rotation.y = -_pA.heading;
+        anyPylonVisible = true;
       } else {
         bp.group.visible = false;
       }
+    }
+
+    if (anyPylonVisible) {
+      let anyCableVisible = false;
+      for (let i = 0; i < BRIDGE_CABLE_SPECS.length; i++) {
+        const c = BRIDGE_CABLE_SPECS[i];
+        const pDs = pylonDsList[c.pIdx];
+        const deckDs = pDs + c.sOffset;
+        if (
+          pDs < -330 ||
+          pDs > 350 ||
+          deckDs < -330 ||
+          deckDs > 350 ||
+          (pDs < visMin && deckDs < visMin) ||
+          (pDs > visMax && deckDs > visMax)
+        ) {
+          _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+          bridgeCableInst.setMatrixAt(i, _mat);
+          continue;
+        }
+        anyCableVisible = true;
+        projectHighwayPoint(c.anchorU, c.anchorY, pDs, _pA);
+        projectHighwayPoint(c.deckU, 0.72, deckDs, _pB);
+        _pos.set(_pA.x, _pA.y, _pA.z);
+        _posB.set(_pB.x, _pB.y, _pB.z);
+        _dir.subVectors(_posB, _pos);
+        const len = _dir.length();
+        if (len > 0.1) {
+          _dir.multiplyScalar(1 / len);
+          _quat.setFromUnitVectors(_upVec, _dir);
+          _pos.add(_posB).multiplyScalar(0.5);
+          _mat.compose(_pos, _quat, _scale.set(1, len, 1));
+          bridgeCableInst.setMatrixAt(i, _mat);
+        } else {
+          _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+          bridgeCableInst.setMatrixAt(i, _mat);
+        }
+      }
+      bridgeCableInst.visible = anyCableVisible;
+      if (anyCableVisible) bridgeCableInst.instanceMatrix.needsUpdate = true;
+    } else {
+      bridgeCableInst.visible = false;
     }
 
     // 5. The 3 Great Pyramids of Giza on the LEFT (visible across Giza Desert & early Corniche!)
@@ -1650,7 +1692,7 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
           _quat.identity();
           _mat.compose(_pos.set(_pA.x, _pA.y + pm.h * 0.5 - 0.3, _pA.z), _quat, _scale.set(1, pm.h, 1));
           palmTrunkInst.setMatrixAt(i, _mat);
-          _mat.compose(_pos.set(_pA.x, _pA.y + pm.h + 0.4, _pA.z), _quat, _scale.set(1, 1, 1));
+          _mat.compose(_pos.set(_pA.x, _pA.y + pm.h + 0.4, _pA.z), _quat, _oneScale);
           palmCrownInst.setMatrixAt(i, _mat);
         } else {
           _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
