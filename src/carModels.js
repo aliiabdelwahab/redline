@@ -1061,6 +1061,10 @@ function simplifyIndexedGeometryByCell(geo, cellSize = 0.022) {
     const gy = Math.round(py * invCell);
     const gz = Math.round(pz * invCell);
     let key = `${gx},${gy},${gz}`;
+    // Only weld vertices whose normals roughly agree: keeps hard edges & never averages opposing normals to zero (NaN shading!)
+    if (normAttr) {
+      key += `|${Math.round(normAttr.getX(i) * 3)},${Math.round(normAttr.getY(i) * 3)},${Math.round(normAttr.getZ(i) * 3)}`;
+    }
     if (colAttr) {
       const cr = Math.round(colAttr.getX(i) * 4);
       const cg = Math.round(colAttr.getY(i) * 4);
@@ -1125,10 +1129,16 @@ function simplifyIndexedGeometryByCell(geo, cellSize = 0.022) {
     const nx = sumNorm[o];
     const ny = sumNorm[o + 1];
     const nz = sumNorm[o + 2];
-    const nLen = Math.hypot(nx, ny, nz) || 1;
-    normals[o] = nx / nLen;
-    normals[o + 1] = ny / nLen;
-    normals[o + 2] = nz / nLen;
+    const nLen = Math.hypot(nx, ny, nz);
+    if (nLen > 1e-5 && Number.isFinite(nLen)) {
+      normals[o] = nx / nLen;
+      normals[o + 1] = ny / nLen;
+      normals[o + 2] = nz / nLen;
+    } else {
+      normals[o] = 0;
+      normals[o + 1] = 1;
+      normals[o + 2] = 0;
+    }
 
     if (colors) {
       colors[o] = sumCol[o] * invN;
@@ -1380,7 +1390,13 @@ function mergeMeshesByMaterial(rootGroup, options = {}) {
         positions[pOff + 2] = v.z;
 
         if (normAttr) {
-          n.fromBufferAttribute(normAttr, srcIdx).applyMatrix3(normalMat).normalize();
+          n.fromBufferAttribute(normAttr, srcIdx).applyMatrix3(normalMat);
+          const nl = n.length();
+          if (nl > 1e-5 && Number.isFinite(nl)) {
+            n.multiplyScalar(1 / nl);
+          } else {
+            n.set(0, 1, 0); // Degenerate source normal -> safe fallback (prevents NaN lighting pixels)
+          }
           normals[pOff] = n.x;
           normals[pOff + 1] = n.y;
           normals[pOff + 2] = n.z;

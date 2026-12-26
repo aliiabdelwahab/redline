@@ -1280,6 +1280,18 @@ export function createScene(canvas, options = {}) {
         0.42, // refined realistic optical halation radius
         1.04  // strict HDR threshold: only true emissive lights, flames & streetlamps bloom!
       );
+      // Sanitize the bloom input: a single NaN/Inf HDR pixel (e.g. extreme specular on a glossy car up close)
+      // would otherwise get blurred across the whole half-float bloom chain and flash the screen black!
+      const highPassMat = bloomPass.materialHighPassFilter;
+      if (highPassMat && typeof highPassMat.fragmentShader === 'string') {
+        highPassMat.fragmentShader = highPassMat.fragmentShader.replace(
+          'vec4 texel = texture2D( tDiffuse, vUv );',
+          'vec4 texel = texture2D( tDiffuse, vUv );\n' +
+            '\t\t\tif ( any( isnan( texel ) ) || any( isinf( texel ) ) ) texel = vec4( 0.0 );\n' +
+            '\t\t\ttexel.rgb = clamp( texel.rgb, vec3( 0.0 ), vec3( 32.0 ) );'
+        );
+        highPassMat.needsUpdate = true;
+      }
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
       if (PERF.useCinematicPass) {
