@@ -377,10 +377,11 @@ function createDesertSandTexture(maxAnisotropy) {
   return tex;
 }
 
-// Organic sculpted Sahara sand-mountain ridge geometry (soft wind-rounded crest, zero degenerate normals!)
+// Organic sculpted Sahara sand-mountain ridge geometry (normalized so max horizontal radius <= 1.0, zero degenerate normals!)
 function createSandMountainGeometry() {
   const geo = new THREE.CylinderGeometry(0.10, 1.0, 1.0, 10, 4, false);
   const pos = geo.attributes.position;
+  let maxHoriz = 1e-5;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
     const y = pos.getY(i); // -0.5 (base) .. +0.5 (crest)
@@ -389,31 +390,41 @@ function createSandMountainGeometry() {
     const angle = Math.atan2(z, x);
     // Natural wind-sculpted asymmetric dune ridge undulation
     const ridgeScale = 1.0 + (1.0 - t * 0.65) * (Math.sin(angle * 2.0 + 0.4) * 0.22 + Math.cos(angle * 3.0) * 0.10);
-    x = x * ridgeScale + t * 0.14;
+    x = x * ridgeScale + t * 0.12;
     z = z * ridgeScale - t * 0.08;
     pos.setXYZ(i, x, y, z);
+    const r = Math.hypot(x, z);
+    if (r > maxHoriz) maxHoriz = r;
+  }
+  // Normalize horizontal footprint strictly to <= 1.0 so scale (sx, sz) is an exact hard radius bound!
+  const invMax = 1.0 / maxHoriz;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setX(i, pos.getX(i) * invMax);
+    pos.setZ(i, pos.getZ(i) * invMax);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
+// Neutral micro-ripple & grain detail map so flank vertexColors (turquoise sea, golden sand, stone promenade) render true and vivid!
 function createWaterTexture(maxAnisotropy) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#0c2744';
+  ctx.fillStyle = '#dde3ea';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Subtle horizontal wave shimmer bands
-  for (let i = 0; i < 420; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const rw = 10 + Math.random() * 34;
-    const rh = 1 + Math.random() * 2.5;
-    const bright = Math.random() > 0.5;
-    ctx.fillStyle = bright ? 'rgba(130, 195, 245, 0.13)' : 'rgba(3, 14, 28, 0.22)';
+  // Deterministic wave & surface shimmer bands
+  for (let i = 0; i < 460; i++) {
+    const h = ((i * 2654435761) >>> 0);
+    const x = h & 255;
+    const y = (h >>> 8) & 255;
+    const rw = 12 + ((h >>> 16) % 34);
+    const rh = 1 + ((h >>> 22) % 3);
+    const bright = (i & 1) === 0;
+    ctx.fillStyle = bright ? 'rgba(255, 255, 255, 0.26)' : 'rgba(120, 136, 156, 0.22)';
     ctx.fillRect(x, y, rw, rh);
   }
 
@@ -424,6 +435,133 @@ function createWaterTexture(maxAnisotropy) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, maxAnisotropy);
   return tex;
+}
+
+// Procedural foaming white Mediterranean surf wave strip texture
+function createMediterraneanSurfTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.clearRect(0, 0, 128, 256);
+  const g = ctx.createLinearGradient(0, 0, 128, 0);
+  g.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+  g.addColorStop(0.28, 'rgba(225, 250, 255, 0.42)');
+  g.addColorStop(0.52, 'rgba(255, 255, 255, 0.88)');
+  g.addColorStop(0.75, 'rgba(210, 246, 255, 0.35)');
+  g.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(8, 0, 112, 256);
+
+  // Organic broken sea-foamlace along the wave crest
+  for (let i = 0; i < 220; i++) {
+    const h = ((i * 2246822519) >>> 0);
+    const x = 18 + (h % 92);
+    const y = (h >>> 8) & 255;
+    const rw = 6 + ((h >>> 16) % 18);
+    const rh = 10 + ((h >>> 20) % 26);
+    ctx.fillStyle = (i & 3) === 0 ? 'rgba(20, 130, 160, 0.25)' : 'rgba(255, 255, 255, 0.55)';
+    ctx.fillRect(x, y, rw, rh);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Authentic Alexandria Corniche Residential Apartment Facade (16 stories of recessed balconies, shutters & warm coastal night windows!)
+function createAlexandriaApartmentTextures(maxAnisotropy) {
+  const w = 256;
+  const h = 512;
+
+  const albedo = document.createElement('canvas');
+  albedo.width = w;
+  albedo.height = h;
+  const ctx = albedo.getContext('2d');
+
+  // Neutral warm plaster base (multiplied by per-building cream / ochre / terracotta instance color!)
+  ctx.fillStyle = '#e8dfd0';
+  ctx.fillRect(0, 0, w, h);
+
+  const emCanvas = document.createElement('canvas');
+  emCanvas.width = w;
+  emCanvas.height = h;
+  const ectx = emCanvas.getContext('2d');
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, w, h);
+
+  const floors = 16;
+  const cols = 6;
+  const floorH = Math.floor((h - 28) / floors);
+  const colW = Math.floor(w / cols);
+
+  for (let f = 0; f < floors; f++) {
+    const fy = 10 + f * floorH;
+    // Floor slab shadow line & sun-bleached balcony parapet band
+    ctx.fillStyle = 'rgba(55, 40, 26, 0.34)';
+    ctx.fillRect(0, fy, w, 2);
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.35)';
+    ctx.fillRect(0, fy + floorH - 10, w, 9);
+
+    for (let c = 0; c < cols; c++) {
+      const cx = c * colW;
+      const hash = ((f * 73 + c * 151) * 2654435761) >>> 0;
+      const isBalconyBay = c % 2 === 0 || c === 3;
+
+      if (isBalconyBay) {
+        // Recessed shaded Mediterranean balcony loggia
+        ctx.fillStyle = 'rgba(44, 32, 22, 0.56)';
+        ctx.fillRect(cx + 4, fy + 4, colW - 8, floorH - 13);
+        // Dark sliding glass / wooden shutter doors inside balcony
+        ctx.fillStyle = 'rgba(24, 20, 18, 0.75)';
+        ctx.fillRect(cx + 8, fy + 6, colW - 16, floorH - 16);
+        // Balcony solid plaster/railing balustrade at bottom of bay
+        ctx.fillStyle = '#efe7d8';
+        ctx.fillRect(cx + 3, fy + floorH - 11, colW - 6, 9);
+        ctx.fillStyle = 'rgba(65, 48, 32, 0.30)';
+        ctx.fillRect(cx + 3, fy + floorH - 11, colW - 6, 2);
+      } else {
+        // Classic shuttered apartment window
+        ctx.fillStyle = 'rgba(36, 28, 22, 0.72)';
+        ctx.fillRect(cx + 10, fy + 6, colW - 20, floorH - 15);
+        ctx.fillStyle = 'rgba(255, 248, 236, 0.25)';
+        ctx.fillRect(cx + 9, fy + floorH - 9, colW - 18, 3);
+      }
+
+      // Warm cozy lived-in apartment lights at night (~38% of bays lit in warm golden/cream tones)
+      if ((hash & 7) < 3) {
+        ectx.fillStyle = (hash & 1) ? '#ffd28a' : '#ffeac4';
+        ectx.fillRect(cx + 9, fy + 7, colW - 18, floorH - 17);
+      }
+    }
+  }
+
+  // Ground-floor Corniche cafés & shopfront awning band
+  ctx.fillStyle = '#2d2622';
+  ctx.fillRect(0, h - 18, w, 18);
+  ctx.fillStyle = '#b84a32';
+  ctx.fillRect(0, h - 19, w, 4);
+  ectx.fillStyle = '#ffcf86';
+  for (let x = 8; x < w - 16; x += 32) {
+    ectx.fillRect(x, h - 14, 20, 10);
+  }
+
+  const map = new THREE.CanvasTexture(albedo);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = Math.min(8, maxAnisotropy);
+
+  const emissiveMap = new THREE.CanvasTexture(emCanvas);
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.ClampToEdgeWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.anisotropy = Math.min(4, maxAnisotropy);
+
+  return { map, emissiveMap };
 }
 
 // ============================================================================
@@ -647,39 +785,43 @@ function createCurvedBarrierRibbon(material, uInner, uOuter, yBottom, yTop, isRi
 }
 
 // ============================================================================
-// Dynamic Curved Flank Terrain Ribbon (Elevation + Zone-Aware Vertex Colors!)
-// Left flank: Urban -> Nile Water (-15m) -> Desert Sand -> Coastal Limestone
-// Right flank: Urban -> Nile Water (-15m) -> Desert Sand -> Mediterranean Sea (-4m)
+// Dynamic Multi-Band Curved Flank Terrain Ribbon (Elevation + Zone-Aware Vertex Colors!)
+// Left flank: Urban -> Nile Water (-15m) -> Golden Desert -> Alex Corniche Promenade + Sandy Beach + Turquoise Sea!
+// Right flank: Urban -> Nile Water (-15m) -> Golden Desert -> Alex Corniche Urban Boulevard Sidewalk!
 // ============================================================================
 
-function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
-  const vertCount = (SEG_COUNT + 1) * 2;
+function createCurvedFlankTerrain(isRightSide, waterTex) {
+  const COLS = 5; // 4 lateral strips per side (Solid Promenade -> Seawall Drop -> Golden Beach -> Turquoise Surf & Sea on left!)
+  const QUADS_ACROSS = COLS - 1;
+  const vertCount = (SEG_COUNT + 1) * COLS;
   const positions = new Float32Array(vertCount * 3);
   const normals = new Float32Array(vertCount * 3);
   const colors = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
-  const indices = new Uint16Array(SEG_COUNT * 6);
+  const indices = new Uint16Array(SEG_COUNT * QUADS_ACROSS * 6);
 
+  let idx = 0;
   for (let i = 0; i < SEG_COUNT; i++) {
-    const a = i * 2;
-    const b = a + 1;
-    const c = a + 2;
-    const d = a + 3;
-    const idx = i * 6;
-    if (isRightSide) {
-      indices[idx] = a;
-      indices[idx + 1] = b;
-      indices[idx + 2] = d;
-      indices[idx + 3] = a;
-      indices[idx + 4] = d;
-      indices[idx + 5] = c;
-    } else {
-      indices[idx] = a;
-      indices[idx + 1] = d;
-      indices[idx + 2] = b;
-      indices[idx + 3] = a;
-      indices[idx + 4] = c;
-      indices[idx + 5] = d;
+    for (let c = 0; c < QUADS_ACROSS; c++) {
+      const a = i * COLS + c;
+      const b = a + 1;
+      const cNext = (i + 1) * COLS + c;
+      const d = cNext + 1;
+      if (isRightSide) {
+        indices[idx++] = a;
+        indices[idx++] = b;
+        indices[idx++] = d;
+        indices[idx++] = a;
+        indices[idx++] = d;
+        indices[idx++] = cNext;
+      } else {
+        indices[idx++] = a;
+        indices[idx++] = d;
+        indices[idx++] = b;
+        indices[idx++] = a;
+        indices[idx++] = cNext;
+        indices[idx++] = d;
+      }
     }
   }
 
@@ -702,13 +844,12 @@ function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
   geo.setAttribute('uv', uvAttr);
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
 
-  // Subtle surface micro-grain texture shared across desert/city/water flank
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: waterTex,
     roughness: 0.56,
-    metalness: 0.28,
-    envMapIntensity: 1.2,
+    metalness: 0.22,
+    envMapIntensity: 1.15,
   });
 
   const mesh = new THREE.Mesh(geo, mat);
@@ -717,43 +858,54 @@ function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
   // Zone palette tables per environment mode (Night / Day / Rain)
   const PALETTES = {
     night: {
-      urban: [0.09, 0.12, 0.18],
-      nile: [0.05, 0.16, 0.29],
+      urban: [0.10, 0.13, 0.20],
+      nile: [0.05, 0.18, 0.34],
       tunnel: [0.04, 0.05, 0.07],
-      desert: [0.40, 0.30, 0.18],
-      coastLand: [0.16, 0.18, 0.22],
-      sea: [0.04, 0.18, 0.30],
+      desert: [0.44, 0.33, 0.20],
+      promenade: [0.24, 0.26, 0.31],
+      beach: [0.42, 0.32, 0.20],
+      surf: [0.10, 0.36, 0.46],
+      sea: [0.04, 0.18, 0.34],
+      cornicheCity: [0.17, 0.18, 0.22],
     },
     day: {
-      urban: [0.46, 0.50, 0.54],
-      nile: [0.12, 0.38, 0.56],
+      urban: [0.46, 0.50, 0.55],
+      nile: [0.10, 0.42, 0.64],
       tunnel: [0.18, 0.20, 0.24],
-      desert: [0.88, 0.73, 0.49],
-      coastLand: [0.68, 0.64, 0.55],
-      sea: [0.08, 0.44, 0.68],
+      desert: [0.88, 0.72, 0.47],
+      promenade: [0.68, 0.66, 0.62],
+      beach: [0.87, 0.71, 0.46],
+      surf: [0.20, 0.74, 0.80],
+      sea: [0.06, 0.44, 0.70],
+      cornicheCity: [0.58, 0.56, 0.52],
     },
     rain: {
-      urban: [0.08, 0.11, 0.16],
-      nile: [0.05, 0.14, 0.23],
+      urban: [0.08, 0.11, 0.17],
+      nile: [0.05, 0.16, 0.28],
       tunnel: [0.04, 0.05, 0.07],
-      desert: [0.28, 0.22, 0.16],
-      coastLand: [0.14, 0.16, 0.20],
-      sea: [0.05, 0.16, 0.26],
+      desert: [0.30, 0.24, 0.16],
+      promenade: [0.18, 0.21, 0.26],
+      beach: [0.30, 0.24, 0.16],
+      surf: [0.10, 0.32, 0.40],
+      sea: [0.04, 0.17, 0.30],
+      cornicheCity: [0.14, 0.16, 0.20],
     },
   };
 
   let curPalette = PALETTES.night;
-  const uNear = isRightSide ? ROAD_HALF_WIDTH + 0.35 : -(ROAD_HALF_WIDTH + 0.35);
-  const uFar = isRightSide ? 240 : -240;
+  const baseNear = 9.82; // Strictly outside 9.65m road surface, tucked cleanly under 9.47..9.93m barrier cap!
+  const uOffsets = [0, 8.8, 9.6, 28.5, 245.0]; // Promenade (0..8.8m), Seawall drop (8.8..9.6m), Golden Beach (9.6..28.5m), Open Sea (28.5..245m)
+  const uTexCols = [0, 0.65, 0.72, 2.0, 7.2];
 
   function setEnv(mode) {
     curPalette = PALETTES[mode] || PALETTES.night;
-    mat.roughness = mode === 'day' ? 0.62 : mode === 'rain' ? 0.24 : 0.44;
-    mat.metalness = mode === 'day' ? 0.18 : 0.36;
+    mat.roughness = mode === 'day' ? 0.60 : mode === 'rain' ? 0.24 : 0.46;
+    mat.metalness = mode === 'day' ? 0.16 : 0.30;
   }
 
   function update() {
     const pal = curPalette;
+    const sign = isRightSide ? 1 : -1;
     for (let i = 0; i <= SEG_COUNT; i++) {
       const worldS = spineWorldS[i];
       const cs = wrapCircuitDistance(Math.max(0, worldS));
@@ -764,72 +916,81 @@ function createCurvedFlankTerrain(isRightSide, waterTex, maxAnisotropy) {
       const wDesert = worldS > 3200 ? windowSmooth(cs, 3860, 5420, 140) : 0;
       const wCorniche = worldS > 4800 ? windowSmooth(cs, 5360, 6780, 150) : 0;
       const wUrban = Math.max(0, 1 - wBridge - wTunnel - wDesert - wCorniche);
+      const sumW = wUrban + wBridge + wTunnel + wDesert + wCorniche || 1;
 
-      // Compute terrain drop below highway deck:
-      // Nile Bridge drops -15m to water surface; Corniche right side drops -3.8m to Mediterranean Sea;
-      // Tunnel tucks down -2.2m cleanly below tunnel shell so walls never z-fight or show seams!
-      let dropY = -0.36;
-      dropY -= wBridge * 14.8;
-      dropY -= wTunnel * 2.2;
-      if (isRightSide) {
-        dropY -= wCorniche * 3.4;
-      }
-
-      // On Lap-1 Staging Area (worldS = -20..175), push right flank outside the Staging Area outer wall (u = +25.5)
-      const nearU = isRightSide && worldS > -25 && worldS < 180 ? 25.5 : uNear;
+      const baseDrop = -0.32 - wBridge * 14.8 - wTunnel * 2.2;
+      // On Lap-1 Staging Area (worldS = -25..180), push right flank outside the Staging Area outer wall (u = +25.5)
+      const nearAbs = isRightSide && worldS > -25 && worldS < 180 ? 25.5 : baseNear;
 
       const cx = spineX[i];
       const cy = spineY[i];
       const cz = spineZ[i];
       const cosH = spineCosH[i];
       const sinH = spineSinH[i];
-
-      // Blend RGB vertex colors smoothly across zones
-      const coastCol = isRightSide ? pal.sea : pal.coastLand;
-      const sumW = wUrban + wBridge + wTunnel + wDesert + wCorniche || 1;
-      const r =
-        (wUrban * pal.urban[0] +
-          wBridge * pal.nile[0] +
-          wTunnel * pal.tunnel[0] +
-          wDesert * pal.desert[0] +
-          wCorniche * coastCol[0]) /
-        sumW;
-      const g =
-        (wUrban * pal.urban[1] +
-          wBridge * pal.nile[1] +
-          wTunnel * pal.tunnel[1] +
-          wDesert * pal.desert[1] +
-          wCorniche * coastCol[1]) /
-        sumW;
-      const b =
-        (wUrban * pal.urban[2] +
-          wBridge * pal.nile[2] +
-          wTunnel * pal.tunnel[2] +
-          wDesert * pal.desert[2] +
-          wCorniche * coastCol[2]) /
-        sumW;
-
-      const v0 = i * 2;
-      const v1 = v0 + 1;
-      positions[v0 * 3] = cx + nearU * cosH;
-      positions[v0 * 3 + 1] = cy + dropY;
-      positions[v0 * 3 + 2] = cz + nearU * sinH;
-      positions[v1 * 3] = cx + uFar * cosH;
-      positions[v1 * 3 + 1] = cy + dropY - 0.2;
-      positions[v1 * 3 + 2] = cz + uFar * sinH;
-
-      colors[v0 * 3] = r;
-      colors[v0 * 3 + 1] = g;
-      colors[v0 * 3 + 2] = b;
-      colors[v1 * 3] = r * 0.85;
-      colors[v1 * 3 + 1] = g * 0.85;
-      colors[v1 * 3 + 2] = b * 0.88;
-
       const vCoord = worldS / 44;
-      uvs[v0 * 2] = 0;
-      uvs[v0 * 2 + 1] = vCoord;
-      uvs[v1 * 2] = 6;
-      uvs[v1 * 2 + 1] = vCoord;
+
+      for (let c = 0; c < COLS; c++) {
+        const u = sign * (nearAbs + uOffsets[c]);
+
+        // Corniche profile:
+        // Left side (u < 0): Solid stone promenade (c=0..1 at +0.06m) -> 3D seawall drop -> Golden Beach (c=2..3) -> Turquoise Surf & Deep Sea (c=3..4)!
+        // Right side (u > 0): Paved coastal boulevard sidewalk (c=0..1) + level apartment block ground (c=2..4)!
+        let cornicheY = c <= 1 ? 0.04 : -0.18;
+        let cornicheCol = c <= 1 ? pal.promenade : pal.cornicheCity;
+        if (!isRightSide) {
+          if (c === 0 || c === 1) {
+            cornicheY = 0.06;
+            cornicheCol = pal.promenade;
+          } else if (c === 2) {
+            cornicheY = -1.35;
+            cornicheCol = pal.beach;
+          } else if (c === 3) {
+            cornicheY = -2.72;
+            cornicheCol = pal.surf;
+          } else {
+            cornicheY = -2.88;
+            cornicheCol = pal.sea;
+          }
+        }
+
+        const nonCornicheW = wUrban + wBridge + wTunnel + wDesert;
+        const yOff = (nonCornicheW * (baseDrop - (c === 4 ? 0.2 : 0)) + wCorniche * cornicheY) / sumW;
+
+        const r =
+          (wUrban * pal.urban[0] +
+            wBridge * pal.nile[0] +
+            wTunnel * pal.tunnel[0] +
+            wDesert * pal.desert[0] +
+            wCorniche * cornicheCol[0]) /
+          sumW;
+        const g =
+          (wUrban * pal.urban[1] +
+            wBridge * pal.nile[1] +
+            wTunnel * pal.tunnel[1] +
+            wDesert * pal.desert[1] +
+            wCorniche * cornicheCol[1]) /
+          sumW;
+        const b =
+          (wUrban * pal.urban[2] +
+            wBridge * pal.nile[2] +
+            wTunnel * pal.tunnel[2] +
+            wDesert * pal.desert[2] +
+            wCorniche * cornicheCol[2]) /
+          sumW;
+
+        const v = i * COLS + c;
+        positions[v * 3] = cx + u * cosH;
+        positions[v * 3 + 1] = cy + yOff;
+        positions[v * 3 + 2] = cz + u * sinH;
+
+        const farFade = c === 4 ? 0.88 : 1.0;
+        colors[v * 3] = r * farFade;
+        colors[v * 3 + 1] = g * farFade;
+        colors[v * 3 + 2] = b * farFade;
+
+        uvs[v * 2] = uTexCols[c];
+        uvs[v * 2 + 1] = vCoord;
+      }
     }
 
     posAttr.needsUpdate = true;
@@ -1280,11 +1441,11 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
     metalness: 0.06,
   });
 
-  // All 3 Great Pyramids positioned heroically on the LEFT side (u < 0) across open golden desert plains!
+  // All 3 Great Pyramids positioned heroically on the LEFT side (u < 0), >= 74m clear of the road!
   const PYRAMID_SPECS = [
-    { cs: 4320, u: -112, radius: 84, height: 94 }, // Khufu (Great Pyramid)
-    { cs: 4680, u: -158, radius: 74, height: 84 }, // Khafre
-    { cs: 5000, u: -100, radius: 48, height: 54 }, // Menkaure
+    { cs: 4320, u: -152, radius: 78, height: 92 }, // Khufu (Great Pyramid)
+    { cs: 4680, u: -196, radius: 70, height: 84 }, // Khafre
+    { cs: 5000, u: -136, radius: 46, height: 54 }, // Menkaure
   ];
   const pyramids = PYRAMID_SPECS.map((spec) => {
     const geo = new THREE.ConeGeometry(spec.radius, spec.height, 4);
@@ -1296,26 +1457,29 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
     return { spec, mesh };
   });
 
-  // Sculpted Golden Sahara Sand Mountains & Rolling Dunes exclusively on the RIGHT side (u > 0, Zone 4: 3920..5380m)!
+  // Sculpted Golden Sahara Sand Mountains & Rolling Dunes exclusively on the RIGHT side (u > 0, Zone 4: 3930..5360m)!
+  // Hard mathematical clearance: u >= 30 + max(sx, sz) -> EVERY single sand vertex stays >= 30m from road center (>20m outside right barrier)!
   const MESA_SPECS = [];
-  // Foreground rolling golden dune ridges along right roadside (22 broad dunes)
+  // Foreground rolling golden dune ridges along right desert plain (22 dunes, inner base >= +30m!)
   for (let i = 0; i < 22; i++) {
     const h = ((i * 2654435761 + 17) >>> 0);
-    const cs = 3930 + i * 65 + (h % 24);
-    const u = 28 + ((h >>> 4) % 24); // Right side near ridge (u = +28..+52)
-    const sx = 22 + ((h >>> 8) % 16);
-    const sy = 11 + ((h >>> 12) % 12);
-    const sz = 34 + ((h >>> 16) % 22);
+    const cs = 3935 + i * 64 + (h % 20);
+    const sx = 14 + ((h >>> 8) % 10); // radius 14..23m
+    const sy = 9 + ((h >>> 12) % 10); // height 9..18m
+    const sz = 18 + ((h >>> 16) % 10); // radius 18..27m
+    const maxR = Math.max(sx, sz);
+    const u = 30 + maxR + ((h >>> 4) % 14); // inner base edge strictly >= +30m!
     MESA_SPECS.push({ cs, u, sx, sy, sz, yaw: ((h % 100) / 100) * Math.PI });
   }
-  // Towering background Sand Mountains rising dramatically on the right horizon (24 grand sand peaks!)
+  // Towering background Sand Mountains rising dramatically on the right horizon (24 grand peaks, inner base >= +58m!)
   for (let i = 0; i < 24; i++) {
     const h = ((i * 2246822519 + 97) >>> 0);
-    const cs = 3920 + i * 62 + (h % 20);
-    const u = 68 + ((h >>> 4) % 68); // Right side monumental peaks (u = +68..+136)
-    const sx = 46 + ((h >>> 8) % 34);
-    const sy = 32 + ((h >>> 12) % 36); // Tall 32m..68m sweeping golden sand mountains!
-    const sz = 62 + ((h >>> 16) % 44);
+    const cs = 3925 + i * 61 + (h % 18);
+    const sx = 32 + ((h >>> 8) % 20); // radius 32..51m
+    const sy = 28 + ((h >>> 12) % 30); // height 28..57m
+    const sz = 36 + ((h >>> 16) % 22); // radius 36..57m
+    const maxR = Math.max(sx, sz);
+    const u = 58 + maxR + ((h >>> 4) % 36); // inner base edge strictly >= +58m!
     MESA_SPECS.push({ cs, u, sx, sy, sz, yaw: ((h % 100) / 100) * Math.PI });
   }
   const desertSandTex = createDesertSandTexture(maxAnisotropy);
@@ -1332,34 +1496,132 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
   mesaInst.frustumCulled = false;
   scene.add(mesaInst);
 
-  // 6. Alexandria Coastal Corniche: Limestone Cliffs on Left + Seaside Palm Trees on Right!
-  const CLIFF_SPECS = [];
-  for (let i = 0; i < 30; i++) {
-    const h = ((i * 2246822519) >>> 0);
-    const cs = 5400 + i * 45;
-    const u = -(26 + ((h >>> 3) % 24));
-    const sx = 18 + ((h >>> 7) % 18);
-    const sy = 14 + ((h >>> 11) % 22);
-    const sz = 28 + ((h >>> 15) % 24);
-    CLIFF_SPECS.push({ cs, u, sx, sy, sz });
-  }
-  const cliffGeo = new THREE.DodecahedronGeometry(1, 0);
-  const cliffMat = new THREE.MeshStandardMaterial({
-    color: 0x6a6c74,
-    roughness: 0.90,
+  // 6. Authentic Alexandria Coastal Corniche (Zone 5: 5400..6780m):
+  // LEFT side (u < 0): Promenade + White/Terracotta Beach Pergolas/Gazebos + Golden Beach + Foaming Mediterranean Sea!
+  // RIGHT side (u > 0): Dense Curving Wall of Cream / Sandy-Beige / Terracotta Alexandria Seafront Apartment High-Rises!
+  const alexAptTex = createAlexandriaApartmentTextures(maxAnisotropy);
+  const cornicheBldgMat = new THREE.MeshStandardMaterial({
+    map: alexAptTex.map,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: alexAptTex.emissiveMap,
+    emissiveIntensity: 0.95,
+    roughness: 0.82,
     metalness: 0.08,
   });
-  const cliffInst = new THREE.InstancedMesh(cliffGeo, cliffMat, CLIFF_SPECS.length);
-  cliffInst.frustumCulled = false;
-  scene.add(cliffInst);
-
-  // Palm Trees (Zone 4 Giza right-side oasis framing the Sand Mountains so Left Pyramids stay wide open + Zone 5 Corniche palms!)
-  const PALM_SPECS = [];
-  for (let cs = 4000; cs <= 5320; cs += 58) {
-    PALM_SPECS.push({ cs, u: 15.2, h: 7.6 + ((cs * 7) % 3) });
+  const CORNICHE_PALETTE = [
+    0xf2dfc0, // sunlit Alexandria sandy cream
+    0xe5c18d, // warm Mediterranean ochre-beige
+    0xdca47a, // coastal terracotta-peach
+    0xf0e9dc, // classic limestone off-white
+    0xd4ae7e, // warm golden tan
+  ];
+  const CORNICHE_BLDG_SPECS = [];
+  // Front seafront avenue wall of shoulder-to-shoulder Alexandria apartment towers (62 buildings, front wall >= +19.2m!)
+  for (let i = 0; i < 62; i++) {
+    const h = ((i * 2654435761 + 53) >>> 0);
+    const cs = 5400 + i * 21.6;
+    const sx = 15 + (h % 6); // depth 15..20m
+    const sy = 36 + ((h >>> 4) % 30); // height 36..65m (12..21 stories)
+    const sz = 20 + ((h >>> 10) % 3); // width along road 20..22m
+    const u = 19.2 + sx * 0.5 + ((h >>> 14) % 3); // front facade strictly >= +19.2m (>9m outside right barrier!)
+    const tint = CORNICHE_PALETTE[i % CORNICHE_PALETTE.length];
+    CORNICHE_BLDG_SPECS.push({ cs, u, sx, sy, sz, tint });
   }
-  for (let cs = 5410; cs <= 6740; cs += 36) {
-    PALM_SPECS.push({ cs, u: 13.8, h: 8.2 + ((cs * 11) % 3) }); // Iconic Corniche seafront palm row!
+  // Second staggered urban skyline row behind front buildings (32 taller residential blocks, front wall >= +43m!)
+  for (let i = 0; i < 32; i++) {
+    const h = ((i * 2246822519 + 131) >>> 0);
+    const cs = 5412 + i * 41.5;
+    const sx = 18 + (h % 7);
+    const sy = 44 + ((h >>> 5) % 28);
+    const sz = 22 + ((h >>> 11) % 7);
+    const u = 43 + sx * 0.5 + ((h >>> 15) % 10);
+    const tint = CORNICHE_PALETTE[(i + 2) % CORNICHE_PALETTE.length];
+    CORNICHE_BLDG_SPECS.push({ cs, u, sx, sy, sz, tint });
+  }
+  const cornicheBldgGeo = new THREE.BoxGeometry(1, 1, 1);
+  // Map top (+Y) & bottom (-Y) roof/base UVs to solid plaster border ( zero roof window glow!)
+  const bldgUv = cornicheBldgGeo.attributes.uv;
+  for (let v = 8; v < 16; v++) {
+    bldgUv.setXY(v, 0.02, 0.99);
+  }
+  const cornicheBldgInst = new THREE.InstancedMesh(cornicheBldgGeo, cornicheBldgMat, CORNICHE_BLDG_SPECS.length);
+  cornicheBldgInst.frustumCulled = false;
+  const _bldgColor = new THREE.Color();
+  for (let i = 0; i < CORNICHE_BLDG_SPECS.length; i++) {
+    _bldgColor.setHex(CORNICHE_BLDG_SPECS[i].tint);
+    cornicheBldgInst.setColorAt(i, _bldgColor);
+  }
+  if (cornicheBldgInst.instanceColor) cornicheBldgInst.instanceColor.needsUpdate = true;
+  cornicheBldgInst.visible = false;
+  scene.add(cornicheBldgInst);
+
+  // Left Promenade Staggered Double-Row Red-Roofed White Beach Pergolas / Gazebos (u = -12.9m & -16.1m, matching Corniche photo!)
+  const GAZEBO_SPECS = [];
+  for (let cs = 5420; cs <= 6716; cs += 36) {
+    GAZEBO_SPECS.push({ cs, u: -12.9 });
+    GAZEBO_SPECS.push({ cs: cs + 18, u: -16.1 });
+  }
+  const gazeboRoofGeo = new THREE.ConeGeometry(1.85, 1.10, 4);
+  gazeboRoofGeo.rotateY(Math.PI / 4);
+  const gazeboRoofMat = new THREE.MeshStandardMaterial({
+    color: 0xc95b3c, // Terracotta roof tiles matching real Corniche photo!
+    roughness: 0.78,
+    metalness: 0.06,
+  });
+  const gazeboPillarGeo = new THREE.BoxGeometry(0.22, 2.55, 0.22);
+  const gazeboPillarMat = new THREE.MeshStandardMaterial({
+    color: 0xf0ece2,
+    emissive: new THREE.Color(0x3a2e1c),
+    emissiveIntensity: 0.25,
+    roughness: 0.70,
+    metalness: 0.05,
+  });
+  const gazeboRoofInst = new THREE.InstancedMesh(gazeboRoofGeo, gazeboRoofMat, GAZEBO_SPECS.length);
+  const gazeboPillarInst = new THREE.InstancedMesh(gazeboPillarGeo, gazeboPillarMat, GAZEBO_SPECS.length * 4);
+  gazeboRoofInst.frustumCulled = false;
+  gazeboPillarInst.frustumCulled = false;
+  gazeboRoofInst.visible = false;
+  gazeboPillarInst.visible = false;
+  scene.add(gazeboRoofInst, gazeboPillarInst);
+
+  // Left Mediterranean Foaming White Wave Crests rolling onto the Golden Beach (u = -42m .. -96m!)
+  const SURF_SPECS = [];
+  const surfLanes = [-42, -64, -92];
+  for (let r = 0; r < surfLanes.length; r++) {
+    const uBase = surfLanes[r];
+    for (let cs = 5400 + r * 18; cs <= 6755; cs += 54) {
+      SURF_SPECS.push({
+        cs,
+        u: uBase - ((cs * 7) % 6),
+        sx: 8 + r * 2.5,
+        sz: 46 + (r % 2) * 8,
+      });
+    }
+  }
+  const surfGeo = new THREE.PlaneGeometry(1, 1);
+  surfGeo.rotateX(-Math.PI / 2);
+  const surfMat = new THREE.MeshBasicMaterial({
+    map: createMediterraneanSurfTexture(),
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.76,
+    depthWrite: false,
+  });
+  const surfInst = new THREE.InstancedMesh(surfGeo, surfMat, SURF_SPECS.length);
+  surfInst.frustumCulled = false;
+  surfInst.visible = false;
+  scene.add(surfInst);
+
+  // Palm Trees (Zone 4 Desert right-shoulder palms at +16.8m + Zone 5 Corniche boulevard palms at +14.8m & -16.5m!)
+  const PALM_SPECS = [];
+  for (let cs = 4000; cs <= 5320; cs += 62) {
+    PALM_SPECS.push({ cs, u: 16.8, h: 7.6 + ((cs * 7) % 3) });
+  }
+  for (let cs = 5415; cs <= 6735; cs += 48) {
+    PALM_SPECS.push({ cs, u: 14.8, h: 8.2 + ((cs * 11) % 3) }); // Right apartment boulevard palms
+    if (cs % 96 === 39) {
+      PALM_SPECS.push({ cs: cs + 20, u: -16.6, h: 7.8 }); // Occasional left seawall palms
+    }
   }
   const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 1, 6);
   const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5c422c, roughness: 0.9 });
@@ -1405,7 +1667,15 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
     pyramidMat.emissiveIntensity = isDay ? 0.0 : isRain ? 0.28 : 0.62;
     mesaMat.color.setHex(isDay ? 0xf0cfa0 : isRain ? 0x625444 : 0x947044);
     mesaMat.emissiveIntensity = isDay ? 0.0 : isRain ? 0.10 : 0.28;
-    cliffMat.color.setHex(isDay ? 0xa89f8e : isRain ? 0x303642 : 0x454a56);
+
+    cornicheBldgMat.color.setHex(isDay ? 0xffffff : isRain ? 0x868c98 : 0xa8aebc);
+    cornicheBldgMat.emissiveIntensity = isDay ? 0.0 : isRain ? 1.15 : 1.05;
+    gazeboRoofMat.color.setHex(isDay ? 0xd45e3c : isRain ? 0x6e3426 : 0x8c4230);
+    gazeboPillarMat.color.setHex(isDay ? 0xf4f0e6 : isRain ? 0x8890a0 : 0xa6aebe);
+    gazeboPillarMat.emissiveIntensity = isDay ? 0.0 : 0.35;
+    surfMat.color.setHex(isDay ? 0xffffff : isRain ? 0x88b0c8 : 0x9cc8e0);
+    surfMat.opacity = isDay ? 0.82 : 0.42;
+
     palmTrunkMat.color.setHex(isDay ? 0x7a593a : 0x3a2a1c);
     palmCrownMat.color.setHex(isDay ? 0x2d7846 : isRain ? 0x163824 : 0x1a442a);
   }
@@ -1605,19 +1875,14 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
       bridgeCableInst.visible = false;
     }
 
-    // 5. The 3 Great Pyramids of Giza on the LEFT (visible across Giza Desert & early Corniche!)
+    // 5. The 3 Great Pyramids of Giza on the LEFT (strictly within curved LUT, >= 74m clear of road!)
+    const maxSafeDs = Math.min(visMax, 345);
+    const minSafeDs = Math.max(visMin, -325);
     for (let i = 0; i < pyramids.length; i++) {
       const p = pyramids[i];
       const ds = nearestCircuitDelta(dist, p.spec.cs, 3200);
-      if (ds >= -340 && ds <= 480) {
-        const clampedDs = Math.max(-330, Math.min(355, ds));
-        projectHighwayPoint(p.spec.u, p.spec.height * 0.48 - 2.0, clampedDs, _pA);
-        // Project smoothly even beyond LUT_MAX_DS so pyramids loom early on the left desert horizon!
-        const extraDs = ds - clampedDs;
-        if (Math.abs(extraDs) > 0.1) {
-          _pA.x += Math.sin(_pA.heading) * extraDs;
-          _pA.z -= Math.cos(_pA.heading) * extraDs;
-        }
+      if (ds >= -325 && ds <= 355) {
+        projectHighwayPoint(p.spec.u, p.spec.height * 0.48 - 2.0, ds, _pA);
         p.mesh.visible = true;
         p.mesh.position.set(_pA.x, _pA.y, _pA.z);
         p.mesh.rotation.y = -_pA.heading;
@@ -1626,21 +1891,15 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
       }
     }
 
-    // 6. Giza Desert Right-Side Golden Sand Mountains & Rolling Dunes
-    if (circuitSpanOverlaps(dist, visMin - 60, visMax + 110, 3900, 5420, 3200)) {
+    // 6. Giza / Alexandria Desert Road Right-Side Golden Sand Mountains (100% clear of road, >= 26m from center!)
+    if (circuitSpanOverlaps(dist, minSafeDs, maxSafeDs, 3915, 5385, 3200)) {
       let anyMesa = false;
       for (let i = 0; i < MESA_SPECS.length; i++) {
         const m = MESA_SPECS[i];
         const ds = nearestCircuitDelta(dist, m.cs, 3200);
-        if (ds >= visMin - 60 && ds <= visMax + 110) {
+        if (ds >= minSafeDs && ds <= maxSafeDs) {
           anyMesa = true;
-          const clampedDs = Math.max(-330, Math.min(355, ds));
-          projectHighwayPoint(m.u, m.sy * 0.46 - 1.2, clampedDs, _pA);
-          const extraDs = ds - clampedDs;
-          if (Math.abs(extraDs) > 0.1) {
-            _pA.x += Math.sin(_pA.heading) * extraDs;
-            _pA.z -= Math.cos(_pA.heading) * extraDs;
-          }
+          projectHighwayPoint(m.u, m.sy * 0.46 - 1.0, ds, _pA);
           _euler.set(0, -_pA.heading + m.yaw, 0, 'YXZ');
           _quat.setFromEuler(_euler);
           _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(m.sx, m.sy, m.sz));
@@ -1656,37 +1915,103 @@ export function createHighwayScenery(scene, maxAnisotropy, shared) {
       mesaInst.visible = false;
     }
 
-    // 7. Alexandria Corniche Left Limestone Cliffs
-    if (circuitSpanOverlaps(dist, visMin, visMax, 5390, 6720, 4800)) {
-      let anyCliff = false;
-      for (let i = 0; i < CLIFF_SPECS.length; i++) {
-        const c = CLIFF_SPECS[i];
-        const ds = nearestCircuitDelta(dist, c.cs, 4800);
-        if (ds >= visMin && ds <= visMax) {
-          anyCliff = true;
-          projectHighwayPoint(c.u, c.sy * 0.42 - 1.5, ds, _pA);
-          _euler.set(0, -_pA.heading + i * 0.6, 0, 'YXZ');
+    // 7. Authentic Alexandria Coastal Corniche:
+    // Right-side seafront apartment towers + Left-side promenade terracotta gazebos + Mediterranean foaming waves!
+    if (circuitSpanOverlaps(dist, minSafeDs, maxSafeDs, 5380, 6775, 4800)) {
+      let anyBldg = false;
+      for (let i = 0; i < CORNICHE_BLDG_SPECS.length; i++) {
+        const b = CORNICHE_BLDG_SPECS[i];
+        const ds = nearestCircuitDelta(dist, b.cs, 4800);
+        if (ds >= minSafeDs && ds <= maxSafeDs) {
+          anyBldg = true;
+          projectHighwayPoint(b.u, b.sy * 0.5 - 0.8, ds, _pA);
+          _euler.set(0, -_pA.heading, 0, 'YXZ');
           _quat.setFromEuler(_euler);
-          _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(c.sx, c.sy, c.sz));
-          cliffInst.setMatrixAt(i, _mat);
+          _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(b.sx, b.sy, b.sz));
+          cornicheBldgInst.setMatrixAt(i, _mat);
         } else {
           _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
-          cliffInst.setMatrixAt(i, _mat);
+          cornicheBldgInst.setMatrixAt(i, _mat);
         }
       }
-      cliffInst.visible = anyCliff;
-      if (anyCliff) cliffInst.instanceMatrix.needsUpdate = true;
+      cornicheBldgInst.visible = anyBldg;
+      if (anyBldg) cornicheBldgInst.instanceMatrix.needsUpdate = true;
+
+      let anyGazebo = false;
+      const colOffsets = [
+        [-1.02, -1.02],
+        [1.02, -1.02],
+        [-1.02, 1.02],
+        [1.02, 1.02],
+      ];
+      for (let i = 0; i < GAZEBO_SPECS.length; i++) {
+        const gz = GAZEBO_SPECS[i];
+        const ds = nearestCircuitDelta(dist, gz.cs, 4800);
+        if (ds >= minSafeDs && ds <= maxSafeDs) {
+          anyGazebo = true;
+          projectHighwayPoint(gz.u, 0.06, ds, _pA);
+          _euler.set(0, -_pA.heading, 0, 'YXZ');
+          _quat.setFromEuler(_euler);
+          const cosH = Math.cos(_pA.heading);
+          const sinH = Math.sin(_pA.heading);
+
+          _mat.compose(_pos.set(_pA.x, _pA.y + 3.12, _pA.z), _quat, _oneScale);
+          gazeboRoofInst.setMatrixAt(i, _mat);
+
+          for (let c = 0; c < 4; c++) {
+            const [ox, oz] = colOffsets[c];
+            const wx = _pA.x + ox * cosH - oz * sinH;
+            const wz = _pA.z + ox * sinH + oz * cosH;
+            _mat.compose(_pos.set(wx, _pA.y + 1.28, wz), _quat, _oneScale);
+            gazeboPillarInst.setMatrixAt(i * 4 + c, _mat);
+          }
+        } else {
+          _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+          gazeboRoofInst.setMatrixAt(i, _mat);
+          for (let c = 0; c < 4; c++) {
+            gazeboPillarInst.setMatrixAt(i * 4 + c, _mat);
+          }
+        }
+      }
+      gazeboRoofInst.visible = anyGazebo;
+      gazeboPillarInst.visible = anyGazebo;
+      if (anyGazebo) {
+        gazeboRoofInst.instanceMatrix.needsUpdate = true;
+        gazeboPillarInst.instanceMatrix.needsUpdate = true;
+      }
+
+      let anySurf = false;
+      for (let i = 0; i < SURF_SPECS.length; i++) {
+        const sf = SURF_SPECS[i];
+        const ds = nearestCircuitDelta(dist, sf.cs, 4800);
+        if (ds >= minSafeDs && ds <= maxSafeDs) {
+          anySurf = true;
+          projectHighwayPoint(sf.u, -2.66, ds, _pA);
+          _euler.set(0, -_pA.heading, 0, 'YXZ');
+          _quat.setFromEuler(_euler);
+          _mat.compose(_pos.set(_pA.x, _pA.y, _pA.z), _quat, _scale.set(sf.sx, 1, sf.sz));
+          surfInst.setMatrixAt(i, _mat);
+        } else {
+          _mat.compose(_pos.set(0, -100, 0), _quat.identity(), _zeroScale);
+          surfInst.setMatrixAt(i, _mat);
+        }
+      }
+      surfInst.visible = anySurf;
+      if (anySurf) surfInst.instanceMatrix.needsUpdate = true;
     } else {
-      cliffInst.visible = false;
+      cornicheBldgInst.visible = false;
+      gazeboRoofInst.visible = false;
+      gazeboPillarInst.visible = false;
+      surfInst.visible = false;
     }
 
     // 8. Giza Oasis & Alexandria Corniche Seafront Palm Trees
-    if (circuitSpanOverlaps(dist, visMin, visMax, 3990, 6760, 3400)) {
+    if (circuitSpanOverlaps(dist, minSafeDs, maxSafeDs, 3990, 6760, 3400)) {
       let anyPalm = false;
       for (let i = 0; i < PALM_SPECS.length; i++) {
         const pm = PALM_SPECS[i];
         const ds = nearestCircuitDelta(dist, pm.cs, 3400);
-        if (ds >= visMin && ds <= visMax) {
+        if (ds >= minSafeDs && ds <= maxSafeDs) {
           anyPalm = true;
           projectHighwayPoint(pm.u, 0, ds, _pA);
           _quat.identity();

@@ -1755,8 +1755,10 @@ export function createScene(canvas, options = {}) {
     let x, baseZ, w, d, h;
     if (isHorizon) {
       const hi = i - FLANK_COUNT;
-      x = -195 + hi * 23 + ((hHash % 11) - 5);
-      baseZ = -345 - (hHash % 55);
+      const hSide = hi % 2 === 0 ? -1 : 1;
+      const hRank = Math.floor(hi / 2);
+      x = hSide * (38 + hRank * 21 + (hHash % 11));
+      baseZ = -335 - (hHash % 12);
       w = 14 + (hHash % 14);
       d = 14 + ((hHash >>> 4) % 12);
       h = 54 + ((hHash >>> 8) % 92);
@@ -2649,7 +2651,7 @@ export function createScene(canvas, options = {}) {
 
     // 4b. Scroll Cairo Downtown skyscrapers ONLY within Cairo Downtown (early-out culled across Bridge/Tunnel/Desert/Corniche!)
     const playerCs = wrapCircuitDistance(Math.max(0, dist));
-    const anyCairoPossible = dist < 1560 || playerCs < 1560 || playerCs > 5860;
+    const anyCairoPossible = dist < 1540 || playerCs < 1520 || playerCs > 6430;
     if (!anyCairoPossible) {
       glassMidInst.visible = false;
       glassTallInst.visible = false;
@@ -2658,12 +2660,12 @@ export function createScene(canvas, options = {}) {
       crownAccentInst.visible = false;
       beaconPoints.visible = false;
     } else {
-      const showHorizonCity = playerCs < 1180 || playerCs > 5900;
+      const showHorizonCity = playerCs < 920 || playerCs > 6720;
       const cityShift = posMod(dist * 0.85, CITY_LOOP);
       const isCairoFlankWorld = (wS) => {
-        if (wS < 1180) return true;
+        if (wS < 1160) return true;
         const cs = wrapCircuitDistance(wS);
-        return cs < 1160 || cs > 6640;
+        return cs < 1150 || cs > 6765;
       };
 
       const updateTowerInst = (list, instMesh) => {
@@ -2678,15 +2680,18 @@ export function createScene(canvas, options = {}) {
               continue;
             }
             anyVisible = true;
-            const hz = rearViewActive ? -t.baseZ : t.baseZ;
-            _instMatrix.compose(_instPos.set(t.x, t.h * 0.5 - 2, hz), _instQuat.identity(), _instScale.set(t.w, t.h, t.d));
+            const hDs = rearViewActive ? Math.max(-330, t.baseZ) : Math.min(345, -t.baseZ);
+            projectHighwayPoint(t.x, 0, hDs, _hProj);
+            _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
+            _instQuat.setFromEuler(_instEuler);
+            _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h * 0.5 - 2, _hProj.z), _instQuat, _instScale.set(t.w, t.h, t.d));
             instMesh.setMatrixAt(i * 2, _instMatrix);
             if (t.hasCrown) {
               const ch = Math.max(6, t.h * 0.18);
-              _instMatrix.compose(_instPos.set(t.x, t.h + ch * 0.5 - 2.2, hz), _instQuat.identity(), _instScale.set(t.w * 0.68, ch, t.d * 0.68));
+              _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h + ch * 0.5 - 2.2, _hProj.z), _instQuat, _instScale.set(t.w * 0.68, ch, t.d * 0.68));
               instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
             } else {
-              _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat.identity(), _zeroScale);
+              _instMatrix.compose(_instPos.set(0, -140, 0), _instQuat, _zeroScale);
               instMesh.setMatrixAt(i * 2 + 1, _instMatrix);
             }
             continue;
@@ -2738,14 +2743,15 @@ export function createScene(canvas, options = {}) {
             continue;
           }
           anySpire = true;
-          const hz = rearViewActive ? -t.baseZ : t.baseZ;
-          const topY = t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 2.2;
+          const hDs = rearViewActive ? Math.max(-330, t.baseZ) : Math.min(345, -t.baseZ);
+          projectHighwayPoint(t.x, 0, hDs, _hProj);
+          const topY = _hProj.y + t.h + (t.hasCrown ? Math.max(6, t.h * 0.18) : 0) - 2.2;
           const spireH = 12 + (i % 4) * 4;
-          _instMatrix.compose(_instPos.set(t.x, topY + spireH * 0.5, hz), _instQuat.identity(), _instScale.set(1, spireH, 1));
+          _instMatrix.compose(_instPos.set(_hProj.x, topY + spireH * 0.5, _hProj.z), _instQuat.identity(), _instScale.set(1, spireH, 1));
           spireInst.setMatrixAt(i, _instMatrix);
-          beaconPositions[i * 3] = t.x;
+          beaconPositions[i * 3] = _hProj.x;
           beaconPositions[i * 3 + 1] = topY + spireH + 0.4;
-          beaconPositions[i * 3 + 2] = hz;
+          beaconPositions[i * 3 + 2] = _hProj.z;
           continue;
         }
 
@@ -2790,9 +2796,12 @@ export function createScene(canvas, options = {}) {
               continue;
             }
             anyCrown = true;
-            const hz = rearViewActive ? -t.baseZ : t.baseZ;
+            const hDs = rearViewActive ? Math.max(-330, t.baseZ) : Math.min(345, -t.baseZ);
+            projectHighwayPoint(t.x, 0, hDs, _hProj);
+            _instEuler.set(0, -_hProj.heading, 0, 'YXZ');
+            _instQuat.setFromEuler(_instEuler);
             const ch = Math.max(6, t.h * 0.18);
-            _instMatrix.compose(_instPos.set(t.x, t.h + ch - 2.5, hz), _instQuat.identity(), _instScale.set(t.w * 0.70, 0.55, t.d * 0.70));
+            _instMatrix.compose(_instPos.set(_hProj.x, _hProj.y + t.h + ch - 2.5, _hProj.z), _instQuat, _instScale.set(t.w * 0.70, 0.55, t.d * 0.70));
             crownAccentInst.setMatrixAt(i, _instMatrix);
             continue;
           }
