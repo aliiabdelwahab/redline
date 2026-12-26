@@ -65,94 +65,93 @@ function createAsphaltTexture(maxAnisotropy) {
   const ctx = canvas.getContext('2d');
   if (texScale !== 1) ctx.scale(texScale, texScale);
 
-  // Deep rich highway tarmac base
-  ctx.fillStyle = '#121620';
+  // Clean, high-clarity charcoal highway tarmac base (clearly readable in Night, Day & Rain!)
+  ctx.fillStyle = '#1e2433';
   ctx.fillRect(0, 0, w, h);
 
   // Subtle longitudinal paving-lane tonal variation across all 5 lanes (no wide shoulder!)
   const roadW = ROAD_HALF_WIDTH * 2; // 19.3m
   const pxPerM = w / roadW;
   const laneCentersM = LANE_CENTERS; // [-7.4, -3.7, 0.0, 3.7, 7.4]
-  const laneShades = ['#141824', '#111520', '#131722', '#111520', '#151926'];
+  const laneShades = ['#212838', '#1c2231', '#202736', '#1c2231', '#222939'];
   for (let i = 0; i < laneCentersM.length; i++) {
     const lx = (laneCentersM[i] - 1.85 + ROAD_HALF_WIDTH) * pxPerM;
     ctx.fillStyle = laneShades[i];
     ctx.fillRect(lx, 0, 3.7 * pxPerM, h);
   }
 
-  // Multi-scale mineral aggregate grain (fine + medium tarmac grit)
-  const grainCount = PERF.isMobile ? 12000 : 48000;
+  // Crisp fine mineral aggregate grain (real high-definition expressway asphalt texture)
+  const grainCount = PERF.isMobile ? 24000 : 48000;
   for (let i = 0; i < grainCount; i++) {
     const x = ((i * 73 + (i >> 8) * 19) & 1023);
     const y = ((i * 251 + Math.floor(i / 1024) * 53) & 2047);
-    const shade = 14 + ((i * 29) % 24);
-    ctx.fillStyle = `rgb(${shade},${shade + 3},${shade + 8})`;
-    ctx.fillRect(x, y, (i & 3) === 0 ? 3 : 2, (i & 5) === 0 ? 3 : 2);
+    const bright = (i & 7) === 0;
+    const shade = bright ? 48 + ((i * 17) % 24) : 22 + ((i * 29) % 26);
+    ctx.fillStyle = `rgb(${shade},${shade + 4},${shade + 10})`;
+    ctx.fillRect(x, y, (i & 3) === 0 ? 2 : 1, (i & 5) === 0 ? 2 : 1);
   }
 
-  // Subtle dark tar-sealed longitudinal seam cracks along the 4 lane dividers
+  // Subtle tar-sealed longitudinal seam cracks along the 4 lane dividers
   const dividersM = [-5.55, -1.85, 1.85, 5.55];
-  ctx.strokeStyle = 'rgba(5, 7, 11, 0.55)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(8, 11, 18, 0.42)';
+  ctx.lineWidth = 2.0;
   for (let s = 0; s < dividersM.length; s++) {
-    const sx = (dividersM[s] + ROAD_HALF_WIDTH) * pxPerM + (s - 1.5) * 4;
+    const sx = (dividersM[s] + ROAD_HALF_WIDTH) * pxPerM + (s - 1.5) * 3;
     ctx.beginPath();
     ctx.moveTo(sx, 0);
     for (let y = 64; y <= h; y += 64) {
-      ctx.lineTo(sx + Math.sin(y * 0.015 + s * 2.1) * 4.5, y);
+      ctx.lineTo(sx + Math.sin(y * 0.015 + s * 2.1) * 3.5, y);
     }
     ctx.stroke();
   }
 
-  // Realistic dark rubber tire-wear tracks down every one of the 5 lanes
+  // Clean, balanced tire-wear tracks down every one of the 5 lanes (subtle so tarmac stays crisp)
   for (let i = 0; i < laneCentersM.length; i++) {
     const cx = (laneCentersM[i] + ROAD_HALF_WIDTH) * pxPerM;
-    const gL = ctx.createLinearGradient(cx - 64, 0, cx - 20, 0);
-    gL.addColorStop(0, 'rgba(4, 6, 10, 0)');
-    gL.addColorStop(0.5, 'rgba(4, 6, 10, 0.44)');
-    gL.addColorStop(1, 'rgba(4, 6, 10, 0)');
+    const gL = ctx.createLinearGradient(cx - 60, 0, cx - 18, 0);
+    gL.addColorStop(0, 'rgba(7, 10, 16, 0)');
+    gL.addColorStop(0.5, 'rgba(7, 10, 16, 0.24)');
+    gL.addColorStop(1, 'rgba(7, 10, 16, 0)');
     ctx.fillStyle = gL;
-    ctx.fillRect(cx - 64, 0, 44, h);
+    ctx.fillRect(cx - 60, 0, 42, h);
 
-    const gR = ctx.createLinearGradient(cx + 20, 0, cx + 64, 0);
-    gR.addColorStop(0, 'rgba(4, 6, 10, 0)');
-    gR.addColorStop(0.5, 'rgba(4, 6, 10, 0.44)');
-    gR.addColorStop(1, 'rgba(4, 6, 10, 0)');
+    const gR = ctx.createLinearGradient(cx + 18, 0, cx + 60, 0);
+    gR.addColorStop(0, 'rgba(7, 10, 16, 0)');
+    gR.addColorStop(0.5, 'rgba(7, 10, 16, 0.24)');
+    gR.addColorStop(1, 'rgba(7, 10, 16, 0)');
     ctx.fillStyle = gR;
-    ctx.fillRect(cx + 20, 0, 44, h);
+    ctx.fillRect(cx + 18, 0, 42, h);
   }
 
-  // Crisp outer lane boundary lines flush against concrete barriers at ±9.25m (NO passable shoulder lane!)
+  // Crisp, high-visibility outer lane boundary lines flush against concrete barriers at ±9.25m
   const leftEdgePx = (-9.25 + ROAD_HALF_WIDTH) * pxPerM;
   const rightEdgePx = (9.25 + ROAD_HALF_WIDTH) * pxPerM;
 
-  ctx.fillStyle = 'rgba(242, 247, 255, 0.92)';
-  ctx.fillRect(leftEdgePx - 4, 0, 8, h);
-  ctx.fillRect(rightEdgePx - 4, 0, 8, h);
+  ctx.fillStyle = 'rgba(10, 13, 20, 0.55)';
+  ctx.fillRect(leftEdgePx - 7, 0, 14, h);
+  ctx.fillRect(rightEdgePx - 7, 0, 14, h);
+  ctx.fillStyle = 'rgba(248, 251, 255, 0.98)';
+  ctx.fillRect(leftEdgePx - 5, 0, 10, h);
+  ctx.fillRect(rightEdgePx - 5, 0, 10, h);
 
-  // Tight crimson barrier-edge curb tick marks right next to the wall
+  // Crisp crimson barrier-edge curb tick marks right next to the wall
   for (let y = 0; y < h; y += 96) {
-    ctx.fillStyle = 'rgba(255, 42, 74, 0.62)';
-    ctx.fillRect(Math.max(0, leftEdgePx - 14), y, 7, 36);
-    ctx.fillRect(Math.min(w - 7, rightEdgePx + 7), y, 7, 36);
+    ctx.fillStyle = 'rgba(255, 52, 82, 0.72)';
+    ctx.fillRect(Math.max(0, leftEdgePx - 15), y, 7, 38);
+    ctx.fillRect(Math.min(w - 7, rightEdgePx + 8), y, 7, 38);
   }
 
-  // 4 crisp dashed lane dividers separating the 5 lanes (x = -5.55, -1.85, +1.85, +5.55)
+  // 4 razor-sharp dashed lane dividers separating the 5 lanes (x = -5.55, -1.85, +1.85, +5.55)
   for (let d = 0; d < dividersM.length; d++) {
     const xPx = (dividersM[d] + ROAD_HALF_WIDTH) * pxPerM;
     const isCenterPair = d === 1 || d === 2;
-    ctx.fillStyle = isCenterPair ? 'rgba(255, 206, 108, 0.90)' : 'rgba(236, 244, 255, 0.88)';
-    for (let y = 40; y < h; y += 256) {
-      ctx.fillRect(xPx - 4, y, 8, 122);
+    for (let y = 36; y < h; y += 256) {
+      // Subtle dark outline halo makes painted dashes pop crisply far down the road!
+      ctx.fillStyle = 'rgba(10, 13, 20, 0.48)';
+      ctx.fillRect(xPx - 6.5, y - 1, 13, 134);
+      ctx.fillStyle = isCenterPair ? 'rgba(255, 218, 118, 0.97)' : 'rgba(244, 249, 255, 0.96)';
+      ctx.fillRect(xPx - 5, y, 10, 132);
     }
-  }
-
-  // Subtle dark grit speckles breaking up painted markings so paint feels rolled onto real asphalt
-  ctx.fillStyle = 'rgba(18, 22, 30, 0.28)';
-  for (let i = 0; i < 4000; i++) {
-    const x = ((i * 107) & 1023);
-    const y = ((i * 389) & 2047);
-    ctx.fillRect(x, y, 2, 2);
   }
 
   const aniso = Math.min(16, maxAnisotropy || 1);
@@ -290,7 +289,7 @@ function createAsphaltTexture(maxAnisotropy) {
   }
 
   const normalData = new Uint8Array(nw * nh * 4);
-  const strength = 2.1;
+  const strength = 1.35;
   for (let y = 0; y < nh; y++) {
     const ym = (y - 1 + nh) & (nh - 1);
     const yp = (y + 1) & (nh - 1);
@@ -1394,7 +1393,7 @@ export function createScene(canvas, options = {}) {
     fog: false,
     depthWrite: false,
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(430, 36, 20), skyDomeMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(490, 36, 20), skyDomeMat);
   skyDome.position.set(0, 12, -40);
   scene.add(skyDome);
 
@@ -1409,10 +1408,10 @@ export function createScene(canvas, options = {}) {
     map: asphaltTex,
     roughnessMap: asphaltRoughTex,
     normalMap: asphaltNormalTex,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughness: 0.64,
-    metalness: 0.24,
-    envMapIntensity: 1.55,
+    normalScale: new THREE.Vector2(0.50, 0.50),
+    roughness: 0.58,
+    metalness: 0.22,
+    envMapIntensity: 1.60,
   });
 
   // ---- Concrete Guardrail & Brushed Steel Rail Materials ----
@@ -1891,7 +1890,7 @@ export function createScene(canvas, options = {}) {
     if (isDay) {
       scene.background.setHex(0x8ec1ea);
       scene.fog.color.setHex(0xb4d6f0);
-      scene.fog.density = 0.0018;
+      scene.fog.density = 0.0014;
       scene.environmentIntensity = 1.25;
       renderer.toneMappingExposure = 1.06;
 
@@ -1908,11 +1907,11 @@ export function createScene(canvas, options = {}) {
       dynamicLightB.intensity = 0;
       dynamicLightC.intensity = 0;
 
-      roadMat.color.setHex(0xe2e6ee);
-      roadMat.roughness = 0.84;
+      roadMat.color.setHex(0xebeff6);
+      roadMat.roughness = 0.80;
       roadMat.metalness = 0.08;
       roadMat.envMapIntensity = 0.55;
-      roadMat.normalScale.set(0.92, 0.92);
+      roadMat.normalScale.set(0.56, 0.56);
       barrierMat.color.setHex(0xc2cad6);
       barrierMatRight.color.setHex(0xc2cad6);
       stagingBarrierMat.color.setHex(0xc2cad6);
@@ -1954,16 +1953,16 @@ export function createScene(canvas, options = {}) {
     } else if (isRain) {
       scene.background.setHex(0x08101e);
       scene.fog.color.setHex(0x0b1526);
-      scene.fog.density = 0.0058;
+      scene.fog.density = 0.0044;
       scene.environmentIntensity = 1.55;
-      renderer.toneMappingExposure = 1.20;
+      renderer.toneMappingExposure = 1.22;
 
-      hemiLight.color.setHex(0x5a82b8);
-      hemiLight.groundColor.setHex(0x0f1828);
-      hemiLight.intensity = 0.96;
+      hemiLight.color.setHex(0x628bc2);
+      hemiLight.groundColor.setHex(0x131d30);
+      hemiLight.intensity = 1.04;
 
       moonDir.color.setHex(0x90b8f0);
-      moonDir.intensity = 1.15;
+      moonDir.intensity = 1.22;
       chaseRimDir.color.setHex(0x7aa8e4);
       chaseRimDir.intensity = 0.82;
 
@@ -1972,11 +1971,11 @@ export function createScene(canvas, options = {}) {
       dynamicLightC.intensity = 38;
 
       // Mirror-slick soaked rain-puddle asphalt reflections!
-      roadMat.color.setHex(0xdce8f8);
+      roadMat.color.setHex(0xe4eefc);
       roadMat.roughness = 0.28;
-      roadMat.metalness = 0.42;
-      roadMat.envMapIntensity = 2.35;
-      roadMat.normalScale.set(0.45, 0.45);
+      roadMat.metalness = 0.38;
+      roadMat.envMapIntensity = 2.25;
+      roadMat.normalScale.set(0.36, 0.36);
       barrierMat.color.setHex(0x526480);
       barrierMatRight.color.setHex(0x526480);
       stagingBarrierMat.color.setHex(0x526480);
@@ -2018,31 +2017,31 @@ export function createScene(canvas, options = {}) {
         cinematicPass.uniforms.uHighlightTint.value.set(1.01, 1.02, 1.04);
       }
     } else {
-      // Signature Wangan Midnight expressway
+      // Signature Wangan Midnight expressway (crisp, clear asphalt & distant landmarks!)
       scene.background.setHex(0x050814);
       scene.fog.color.setHex(0x060a19);
-      scene.fog.density = 0.0044;
-      scene.environmentIntensity = 1.38;
-      renderer.toneMappingExposure = 1.24;
+      scene.fog.density = 0.0034;
+      scene.environmentIntensity = 1.42;
+      renderer.toneMappingExposure = 1.26;
 
-      hemiLight.color.setHex(0x6c90d8);
-      hemiLight.groundColor.setHex(0x101628);
-      hemiLight.intensity = 1.08;
+      hemiLight.color.setHex(0x769ae2);
+      hemiLight.groundColor.setHex(0x161f36);
+      hemiLight.intensity = 1.18;
 
-      moonDir.color.setHex(0xaac8ff);
-      moonDir.intensity = 1.45;
+      moonDir.color.setHex(0xb4d0ff);
+      moonDir.intensity = 1.55;
       chaseRimDir.color.setHex(0x88b8ff);
       chaseRimDir.intensity = 0.92;
 
-      dynamicLightA.intensity = 46;
-      dynamicLightB.intensity = 40;
-      dynamicLightC.intensity = 36;
+      dynamicLightA.intensity = 48;
+      dynamicLightB.intensity = 42;
+      dynamicLightC.intensity = 38;
 
       roadMat.color.setHex(0xffffff);
-      roadMat.roughness = 0.64;
-      roadMat.metalness = 0.24;
-      roadMat.envMapIntensity = 1.55;
-      roadMat.normalScale.set(0.75, 0.75);
+      roadMat.roughness = 0.58;
+      roadMat.metalness = 0.22;
+      roadMat.envMapIntensity = 1.60;
+      roadMat.normalScale.set(0.50, 0.50);
       barrierMat.color.setHex(0x6f7b92);
       barrierMatRight.color.setHex(0x6f7b92);
       stagingBarrierMat.color.setHex(0x6f7b92);
@@ -2506,7 +2505,9 @@ export function createScene(canvas, options = {}) {
       const z = wrapLoopZ(32 - i * LIGHT_SPACING + lightOffset, LIGHT_LOOP, 36, rearViewActive);
       const ds = -z;
       const worldW = dist + ds;
-      const inTunSpan = isInsideTunnelSpan(worldW);
+      const csLight = wrapCircuitDistance(Math.max(0, worldW));
+      const inTunSpan =
+        worldW >= 2000 && csLight >= TUNNEL_START - 24 && csLight <= TUNNEL_END + 24;
 
       if (inTunSpan) {
         for (let s = 0; s < 2; s++) {
@@ -3123,6 +3124,9 @@ export function createScene(canvas, options = {}) {
     }
 
     const speedRatio = Math.min(1, Math.max(0, physicsState.speed) / 88);
+    // Aspect-aware vertical FOV damping: prevents fisheye stretching on ultra-wide 20:9 phones
+    // while keeping a wide, commanding ~102-116deg horizontal FOV on both phones & 16:9 desktops!
+    const aspectDamp = Math.max(0.84, Math.min(1.0, 1.78 / Math.max(1.3, camera.aspect)));
 
     camShake = Math.max(0, camShake - dt * 2.6);
     const shakeAmp = camShake * camShake * 0.28 + speedRatio * speedRatio * 0.014;
@@ -3134,47 +3138,48 @@ export function createScene(canvas, options = {}) {
       if (mode === 'CHASE') {
         playerCar.root.visible = true;
         camCurrentX += (physicsState.x * 0.88 - camCurrentX) * Math.min(1, 10 * dt);
-        projectHighwayPoint(camCurrentX, 2.42 - speedRatio * 0.1, 6.15 + speedRatio * 0.5, _hProj);
-        projectHighwayPoint(physicsState.x * 0.94, 0.92, -26, _hProj2);
+        projectHighwayPoint(camCurrentX, 2.72 - speedRatio * 0.08, 5.95 + speedRatio * 0.45, _hProj);
+        projectHighwayPoint(physicsState.x * 0.94, 1.15, -34, _hProj2);
         _camPos.set(_hProj.x + shakeX, _hProj.y + shakeY, _hProj.z);
         _camLook.set(_hProj2.x, _hProj2.y, _hProj2.z);
-        const targetFov = 64 + speedRatio * 20;
+        const targetFov = (64 + speedRatio * 14) * aspectDamp;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       } else if (mode === 'DRIVER') {
         playerCar.root.visible = true;
         camCurrentX = physicsState.x;
         const deckY = playerCar.dims ? Math.max(1.24, playerCar.dims.y * 0.96) : 1.32;
-        projectHighwayPoint(physicsState.x, deckY - 0.32, -32, _hProj2);
+        projectHighwayPoint(physicsState.x, deckY - 0.26, -38, _hProj2);
         _camPos.set(physicsState.x + shakeX * 0.3, deckY - 1.38 * Math.sin(roadPitch) + shakeY * 0.3, 1.38);
         _camLook.set(_hProj2.x + physicsState.yawVisual * 8, _hProj2.y, _hProj2.z);
-        const targetFov = 70 + speedRatio * 14;
+        const targetFov = (70 + speedRatio * 10) * aspectDamp;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       } else if (mode === 'HOOD') {
         playerCar.root.visible = true;
         camCurrentX = physicsState.x;
         const hoodY = playerCar.dims ? Math.max(1.32, playerCar.dims.y * 1.0) : 1.38;
-        projectHighwayPoint(physicsState.x, hoodY - 0.38, -32, _hProj2);
+        projectHighwayPoint(physicsState.x, hoodY - 0.30, -40, _hProj2);
         _camPos.set(physicsState.x + shakeX * 0.4, hoodY - 0.95 * Math.sin(roadPitch) + shakeY * 0.4, 0.95);
         _camLook.set(_hProj2.x + physicsState.yawVisual * 10, _hProj2.y, _hProj2.z);
-        const targetFov = 70 + speedRatio * 18;
+        const targetFov = (68 + speedRatio * 14) * aspectDamp;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       } else {
         playerCar.root.visible = false;
         camCurrentX = physicsState.x;
-        projectHighwayPoint(physicsState.x, 0.62, -34, _hProj2);
+        projectHighwayPoint(physicsState.x, 0.72, -42, _hProj2);
         _camPos.set(physicsState.x + shakeX * 0.4, 0.68 - 2.25 * Math.sin(roadPitch) + shakeY * 0.4, 2.25);
         _camLook.set(_hProj2.x + physicsState.yawVisual * 10, _hProj2.y, _hProj2.z);
-        const targetFov = 72 + speedRatio * 18;
+        const targetFov = (70 + speedRatio * 14) * aspectDamp;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       }
     } else if (mode === 'CHASE') {
+      // Commanding elevated Chase vantage looking further down the road for crystal-clear traffic & curve sightlines!
       playerCar.root.visible = true;
       camCurrentX += (physicsState.x * 0.88 - camCurrentX) * Math.min(1, 9.5 * dt);
-      projectHighwayPoint(camCurrentX, 2.58 - speedRatio * 0.14, -(6.2 + speedRatio * 0.55), _hProj);
-      projectHighwayPoint(physicsState.x * 0.94 - physicsState.slipAngle * 2.2, 0.88, 24, _hProj2);
+      projectHighwayPoint(camCurrentX, 2.84 - speedRatio * 0.10, -(5.85 + speedRatio * 0.45), _hProj);
+      projectHighwayPoint(physicsState.x * 0.94 - physicsState.slipAngle * 2.0, 1.18, 36, _hProj2);
       _camPos.set(_hProj.x + shakeX, _hProj.y + shakeY, _hProj.z);
       _camLook.set(_hProj2.x, _hProj2.y, _hProj2.z);
-      const targetFov = 62 + speedRatio * 23;
+      const targetFov = (64 + speedRatio * 15) * aspectDamp;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 7 * dt);
     } else if (isDriverPov) {
       // First-person interior Driver Seat POV (follows road pitch & curves cleanly!)
@@ -3191,32 +3196,32 @@ export function createScene(canvas, options = {}) {
       const wx = physicsState.x + lx * cosY + lz * sinY;
       const wz = -lx * sinY + lz * cosY;
       _camPos.set(wx + shakeX * 0.14, ly, wz);
-      projectHighwayPoint(physicsState.x + lx, eye[1] - 0.12, 34, _hProj2);
+      projectHighwayPoint(physicsState.x + lx, eye[1] - 0.06, 40, _hProj2);
       const lookYaw = yaw - physicsState.steerAngle * 0.055;
       _camLook.set(
         _hProj2.x - Math.sin(lookYaw) * 14,
         _hProj2.y + physicsState.pitch * 5.0,
         _hProj2.z
       );
-      const targetFov = 68 + speedRatio * 14;
+      const targetFov = (70 + speedRatio * 10) * aspectDamp;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
     } else if (mode === 'HOOD') {
       playerCar.root.visible = true;
       camCurrentX = physicsState.x;
       const hoodY = playerCar.dims ? Math.max(1.28, playerCar.dims.y * 0.96) : 1.34;
-      projectHighwayPoint(physicsState.x, hoodY - 0.44, 32, _hProj2);
+      projectHighwayPoint(physicsState.x, hoodY - 0.34, 42, _hProj2);
       _camPos.set(physicsState.x + shakeX * 0.45, hoodY + 0.32 * Math.sin(roadPitch) + shakeY * 0.45, -0.32);
       _camLook.set(_hProj2.x - physicsState.yawVisual * 12, _hProj2.y, _hProj2.z);
-      const targetFov = 68 + speedRatio * 20;
+      const targetFov = (68 + speedRatio * 14) * aspectDamp;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
     } else {
       // BUMPER
       playerCar.root.visible = false;
       camCurrentX = physicsState.x;
-      projectHighwayPoint(physicsState.x, 0.56, 34, _hProj2);
+      projectHighwayPoint(physicsState.x, 0.72, 44, _hProj2);
       _camPos.set(physicsState.x + shakeX * 0.4, 0.62 + 2.15 * Math.sin(roadPitch) + shakeY * 0.4, -2.15);
       _camLook.set(_hProj2.x - physicsState.yawVisual * 12, _hProj2.y, _hProj2.z);
-      const targetFov = 72 + speedRatio * 20;
+      const targetFov = (70 + speedRatio * 14) * aspectDamp;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
     }
 

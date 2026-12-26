@@ -44,12 +44,12 @@ export const PERF = Object.freeze(
         startDpr: 1.50, // Start razor-sharp on 1080p+ AMOLED phones, auto-scales up to 1.65x if locked 60 FPS!
         maxDpr: 1.65,
         minDpr: 1.25, // Never drop blurry!
-        maxAnisotropy: 8, // Crisp lane lines & reflections into distance
-        asphaltScale: 0.75, // 768x1536 sharp asphalt with 44% less VRAM bandwidth
-        normalMapScale: 0.5, // 256x512 crisp wet puddle normal map (4x faster startup & bandwidth)
+        maxAnisotropy: 12, // Razor-sharp asphalt lane markings & grain far down the road
+        asphaltScale: 1.0, // Full 1024x2048 crisp tarmac albedo & roughness (static 1-time texture!)
+        normalMapScale: 0.5, // 256x512 clean wet puddle normal map
         ribbonSegments: 64, // Smooth curved road/tunnel ribbons with 27% less vertex upload
         ribbonSegLen: 5.5,
-        cameraFar: 420,
+        cameraFar: 520, // Long horizon draw distance so Giza Pyramids & Sand Mountains never clip!
         flankTowerCount: 38,
         horizonTowerCount: 12,
         rainCount: 440,
@@ -78,7 +78,7 @@ export const PERF = Object.freeze(
         normalMapScale: 1.0,
         ribbonSegments: 88,
         ribbonSegLen: 4.0,
-        cameraFar: 480,
+        cameraFar: 560,
         flankTowerCount: 52,
         horizonTowerCount: 18,
         rainCount: 820,
