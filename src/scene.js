@@ -3124,9 +3124,9 @@ export function createScene(canvas, options = {}) {
     }
 
     const speedRatio = Math.min(1, Math.max(0, physicsState.speed) / 88);
-    // Aspect-aware vertical FOV damping: prevents fisheye stretching on ultra-wide 20:9 phones
-    // while keeping a wide, commanding ~102-116deg horizontal FOV on both phones & 16:9 desktops!
-    const aspectDamp = Math.max(0.84, Math.min(1.0, 1.78 / Math.max(1.3, camera.aspect)));
+    // Aspect-aware vertical FOV damping: wide cinematic ~110-121deg horizontal FOV on 20:9 phones
+    // and ~102-116deg on 16:9 desktops without extreme fisheye distortion!
+    const aspectDamp = Math.max(0.89, Math.min(1.0, 1.78 / Math.max(1.3, camera.aspect)));
 
     camShake = Math.max(0, camShake - dt * 2.6);
     const shakeAmp = camShake * camShake * 0.28 + speedRatio * speedRatio * 0.014;
@@ -3138,11 +3138,11 @@ export function createScene(canvas, options = {}) {
       if (mode === 'CHASE') {
         playerCar.root.visible = true;
         camCurrentX += (physicsState.x * 0.88 - camCurrentX) * Math.min(1, 10 * dt);
-        projectHighwayPoint(camCurrentX, 2.72 - speedRatio * 0.08, 5.95 + speedRatio * 0.45, _hProj);
-        projectHighwayPoint(physicsState.x * 0.94, 1.15, -34, _hProj2);
+        projectHighwayPoint(camCurrentX, 2.44 - speedRatio * 0.10, 5.85 + speedRatio * 0.45, _hProj);
+        projectHighwayPoint(physicsState.x * 0.94, 1.04, -34, _hProj2);
         _camPos.set(_hProj.x + shakeX, _hProj.y + shakeY, _hProj.z);
         _camLook.set(_hProj2.x, _hProj2.y, _hProj2.z);
-        const targetFov = (64 + speedRatio * 14) * aspectDamp;
+        const targetFov = (69 + speedRatio * 14) * aspectDamp;
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       } else if (mode === 'DRIVER') {
         playerCar.root.visible = true;
@@ -3172,14 +3172,14 @@ export function createScene(canvas, options = {}) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, 8 * dt);
       }
     } else if (mode === 'CHASE') {
-      // Commanding elevated Chase vantage looking further down the road for crystal-clear traffic & curve sightlines!
+      // Lower, wider motorsport Chase POV with clear sightlines down the highway & panoramic side views!
       playerCar.root.visible = true;
       camCurrentX += (physicsState.x * 0.88 - camCurrentX) * Math.min(1, 9.5 * dt);
-      projectHighwayPoint(camCurrentX, 2.84 - speedRatio * 0.10, -(5.85 + speedRatio * 0.45), _hProj);
-      projectHighwayPoint(physicsState.x * 0.94 - physicsState.slipAngle * 2.0, 1.18, 36, _hProj2);
+      projectHighwayPoint(camCurrentX, 2.48 - speedRatio * 0.12, -(5.75 + speedRatio * 0.48), _hProj);
+      projectHighwayPoint(physicsState.x * 0.94 - physicsState.slipAngle * 2.0, 1.06, 34, _hProj2);
       _camPos.set(_hProj.x + shakeX, _hProj.y + shakeY, _hProj.z);
       _camLook.set(_hProj2.x, _hProj2.y, _hProj2.z);
-      const targetFov = (64 + speedRatio * 15) * aspectDamp;
+      const targetFov = (69 + speedRatio * 15) * aspectDamp;
       camera.fov += (targetFov - camera.fov) * Math.min(1, 7 * dt);
     } else if (isDriverPov) {
       // First-person interior Driver Seat POV (follows road pitch & curves cleanly!)
