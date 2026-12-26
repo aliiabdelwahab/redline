@@ -1398,7 +1398,8 @@ export function createHUD(callbacks) {
       }
     }
 
-    const steerPct = Math.round(physicsState.steerAngle * 62);
+    const padTravel = steerPad ? Math.max(24, steerPad.clientWidth * 0.34) : 52;
+    const steerPct = Math.round(physicsState.steerAngle * padTravel);
     if (steerPct !== lastSteerPct) {
       lastSteerPct = steerPct;
       if (steerIndicator) {
